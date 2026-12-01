@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Plus, History } from "lucide-react";
+import { Archive, FlaskConical, Plus, History } from "lucide-react";
 import { RecipeDetailItem } from "@/types/recipes";
 
 interface RecipeDetailHeaderProps {
   recipe: RecipeDetailItem;
   onOpenVersionHistory?: () => void;
   onCreateNewVersion?: () => void;
+  onArchiveClick?: () => void;
 }
 
 /**
@@ -20,6 +21,7 @@ export function RecipeDetailHeader({
   recipe,
   onOpenVersionHistory,
   onCreateNewVersion,
+  onArchiveClick,
 }: RecipeDetailHeaderProps) {
   return (
     <div className="w-full flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -58,9 +60,28 @@ export function RecipeDetailHeader({
       </div>
 
       {/* Right: Actions (Figma Frame 474:230019) */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {onArchiveClick && (
+          <button
+            type="button"
+            onClick={onArchiveClick}
+            className="h-9 px-3.5 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label inline-flex items-center gap-1.5 transition-colors cursor-pointer select-none"
+          >
+            <Archive className="w-4 h-4 text-text-secondary" />
+            <span>Archive</span>
+          </button>
+        )}
+
         <Link
-          href={`/recipes/${recipe.id}/versions`}
+          href={`/recipes/${recipe.id}/pilot`}
+          className="h-9 px-3.5 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label inline-flex items-center gap-1.5 transition-colors cursor-pointer select-none"
+        >
+          <FlaskConical className="w-4 h-4 text-text-secondary" />
+          <span>Pilot results</span>
+        </Link>
+
+        <Link
+          href={`/recipes/${recipe.id}/history`}
           className="h-9 px-4 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label inline-flex items-center gap-2 transition-colors cursor-pointer select-none"
         >
           <History className="w-4 h-4 text-text-secondary" />

@@ -50,16 +50,7 @@ export function PeopleDirectoryView() {
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [page, setPage] = React.useState(1);
   const [openMenuId, setOpenMenuId] = React.useState<string | null>(null);
-  const [inviteOpen, setInviteOpen] = React.useState(false);
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [toastMsg, setToastMsg] = React.useState<string | null>(null);
-
-  const [inviteName, setInviteName] = React.useState("");
-  const [invitePhone, setInvitePhone] = React.useState("");
-  const [inviteEmail, setInviteEmail] = React.useState("");
-  const [inviteStore, setInviteStore] = React.useState("BLR-IND");
-  const [inviteRole, setInviteRole] = React.useState("barista");
-  const [invitePin, setInvitePin] = React.useState("");
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -71,7 +62,7 @@ export function PeopleDirectoryView() {
       .then((res) => {
         if (res?.roles) setRolesList(res.roles);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const loadDirectory = React.useCallback(async () => {
@@ -114,9 +105,9 @@ export function PeopleDirectoryView() {
           })),
           joinedLabel: s.joinedAt
             ? new Date(s.joinedAt).toLocaleDateString("en-IN", {
-                month: "short",
-                year: "numeric",
-              })
+              month: "short",
+              year: "numeric",
+            })
             : "—",
           isPendingOnboarding: s.status === "INVITED",
         })),
@@ -168,33 +159,6 @@ export function PeopleDirectoryView() {
     window.open(StaffApi.getExportUrl(), "_blank");
   };
 
-  const handleInviteSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteName.trim() || isSubmitting) return;
-    setIsSubmitting(true);
-    try {
-      const created = await StaffApi.inviteStaff({
-        fullName: inviteName.trim(),
-        phoneNumber: invitePhone.trim() || undefined,
-        email: inviteEmail.trim() || undefined,
-        storeIdOrCode: inviteStore,
-        roleId: inviteRole,
-        pin: invitePin.trim() || undefined,
-      });
-      setInviteName("");
-      setInvitePhone("");
-      setInviteEmail("");
-      setInvitePin("");
-      setInviteOpen(false);
-      showToast(`Invite sent to ${created.fullName} (${created.empCode})`);
-      await loadDirectory();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to send invite");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleBulkDeactivate = async () => {
     if (selectedIds.length === 0) return;
     try {
@@ -231,7 +195,7 @@ export function PeopleDirectoryView() {
               type="button"
               variant="default"
               size="compact"
-              onClick={() => setInviteOpen(true)}
+              onClick={() => router.push("/staff/new")}
               className="gap-1.5"
             >
               <span>Invite staff</span>
@@ -631,121 +595,6 @@ export function PeopleDirectoryView() {
         </div>
       </Card>
 
-      {/* Invite Staff Modal */}
-      {inviteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/40 backdrop-blur-[2px] p-4">
-          <Card variant="modal" className="p-6 flex flex-col gap-5">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-heading-s font-sans font-bold text-text">
-                  Invite staff member
-                </h2>
-                <p className="text-[13px] text-text-muted mt-0.5">
-                  Creates staff profile, store assignment, and KDS PIN in Supabase.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInviteOpen(false)}
-                className="h-8 w-8 rounded-[8px] flex items-center justify-center text-text-muted hover:bg-background-subtle cursor-pointer"
-              >
-                <BruviIcon name="close" size="inline" />
-              </button>
-            </div>
-
-            <form onSubmit={handleInviteSubmit} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[12px] font-bold text-text">Full name</label>
-                <Input
-                  inputSize="sm"
-                  placeholder="e.g. Ananya Sharma"
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[12px] font-bold text-text">Phone number</label>
-                  <Input
-                    inputSize="sm"
-                    placeholder="+919876543210"
-                    value={invitePhone}
-                    onChange={(e) => setInvitePhone(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[12px] font-bold text-text">Email (optional)</label>
-                  <Input
-                    inputSize="sm"
-                    type="email"
-                    placeholder="name@bruvi.in"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[12px] font-bold text-text">Home store</label>
-                  <select
-                    value={inviteStore}
-                    onChange={(e) => setInviteStore(e.target.value)}
-                    className="h-10 px-3 rounded-[10px] border-[1.5px] border-border-strong bg-white text-[13px] text-text outline-none focus:border-focus"
-                  >
-                    <option value="BLR-IND">Indiranagar (BLR-IND)</option>
-                    <option value="BOM-BAN">Bandra (BOM-BAN)</option>
-                    <option value="DEL-HKV">Hauz Khas (DEL-HKV)</option>
-                    <option value="BLR-WHF">Whitefield (BLR-WHF)</option>
-                  </select>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[12px] font-bold text-text">Role</label>
-                  <select
-                    value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value)}
-                    className="h-10 px-3 rounded-[10px] border-[1.5px] border-border-strong bg-white text-[13px] text-text outline-none focus:border-focus"
-                  >
-                    {rolesList.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[12px] font-bold text-text">4-digit KDS PIN</label>
-                  <Input
-                    inputSize="sm"
-                    maxLength={4}
-                    placeholder="1234"
-                    value={invitePin}
-                    onChange={(e) => setInvitePin(e.target.value.replace(/\D/g, ""))}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="workspace"
-                  size="compact"
-                  onClick={() => setInviteOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" variant="default" size="compact" disabled={isSubmitting}>
-                  {isSubmitting ? "Sending..." : "Send invite"}
-                </Button>
-              </div>
-            </form>
-          </Card>
-        </div>
-      )}
     </div>
   );
 }
