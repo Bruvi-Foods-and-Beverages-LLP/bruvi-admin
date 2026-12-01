@@ -44,6 +44,7 @@ export type BruviIconName =
   | "corner"
   | "crosshair"
   | "cup"
+  | "delivery"
   | "device-status"
   | "download"
   | "external-link"

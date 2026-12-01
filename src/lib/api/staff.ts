@@ -42,6 +42,12 @@ export interface StaffRoleApiRow {
   default_apps: string[];
   is_system: boolean;
   display_order: number;
+  /** Filled in by GET /v1/admin/roles. */
+  member_count?: number;
+  member_previews?: Array<{ userId: string; initials: string }>;
+  members_summary?: string;
+  total_permissions_count?: number;
+  key_permissions?: Array<{ capabilityId: string; label: string; level: "allowed" | "partial" | "none"; sensitive: boolean }>;
 }
 
 export interface PermissionsMatrixApiResponse {

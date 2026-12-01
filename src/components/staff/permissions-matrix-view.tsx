@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Check, Clock } from "lucide-react";
 import { BruviIcon } from "@/components/icons";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,6 +26,7 @@ const NEXT_LEVEL: Record<PermissionAccessLevel, PermissionAccessLevel> = {
   none: "allowed",
 };
 
+
 function PermissionCellIcon({
   level,
   isChanged,
@@ -37,70 +40,75 @@ function PermissionCellIcon({
         "inline-flex h-6 w-6 items-center justify-center rounded-full transition-all",
         level === "allowed" && "bg-success-surface text-success",
         level === "partial" && "bg-warning-surface text-warning",
-        level === "none" && "border border-border-input bg-white text-transparent",
+        level === "none" && "border border-border-input bg-surface text-transparent",
         isChanged && "ring-2 ring-primary ring-offset-1",
       )}
     >
-      {level === "allowed" && <BruviIcon name="check" size={13} />}
+      {level === "allowed" && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
       {level === "partial" && (
-        <span className="text-[12px] font-extrabold leading-none">–</span>
+        <span className="text-caption-bold leading-none">–</span>
       )}
     </span>
   );
 }
 
 export function PermissionsMatrixView() {
+  const router = useRouter();
   const [roleColumns, setRoleColumns] = React.useState<
     Array<{ id: string; label: string }>
   >([]);
-  const [capabilities, setCapabilities] = React.useState<PermissionCapability[]>([]);
+  const [capabilities, setCapabilities] = React.useState<
+    Array<PermissionCapability & { showArea?: boolean }>
+  >([]);
   const [changeLog, setChangeLog] = React.useState<PermissionChangeLogEntry[]>([]);
   const [changedKeys, setChangedKeys] = React.useState<string[]>([]);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
-  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const [isSaving, setIsSaving] = React.useState(false);
   const [toastMsg, setToastMsg] = React.useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2800);
+  };
 
   const loadMatrix = React.useCallback(async () => {
     setIsLoading(true);
-    setErrorMsg(null);
     try {
       const res = await StaffApi.getPermissionsMatrix();
-      setRoleColumns(
-        (res.roles ?? []).map((r) => ({ id: r.id, label: r.name })),
-      );
-      const mapByCap: Record<string, Record<string, PermissionAccessLevel>> = {};
-      for (const a of res.assignments ?? []) {
-        mapByCap[a.capability_id] = mapByCap[a.capability_id] ?? {};
-        mapByCap[a.capability_id][a.role_id] = a.access_level;
-      }
+      setRoleColumns((res.roles ?? []).map((r) => ({ id: r.id, label: r.name })));
+      const seenAreas = new Set<string>();
       setCapabilities(
-        (res.capabilities ?? []).map((c) => ({
-          id: c.id,
-          area: c.area,
-          label: c.label,
-          subtitle: c.subtitle ?? undefined,
-          sensitive: c.is_sensitive,
-          levelsByRole: mapByCap[c.id] ?? {},
-        })),
+        (res.capabilities ?? []).map((c) => {
+          const showArea = !seenAreas.has(c.area);
+          seenAreas.add(c.area);
+          return {
+            id: c.id,
+            area: c.area,
+            showArea,
+            label: c.label,
+            subtitle: c.subtitle ?? undefined,
+            sensitive: c.is_sensitive,
+            levelsByRole: Object.fromEntries(
+              (res.assignments ?? [])
+                .filter((a) => a.capability_id === c.id)
+                .map((a) => [a.role_id, a.access_level]),
+            ),
+          };
+        }),
       );
       setChangeLog(
         (res.changeLog ?? []).map((l) => ({
           id: l.id,
-          timestamp: new Date(l.created_at).toLocaleString("en-IN", {
-            day: "numeric",
-            month: "short",
-            hour: "numeric",
-            minute: "2-digit",
-          }),
+          timestamp: l.created_at,
           actor: l.actor_name,
           summary: l.summary,
         })),
       );
       setChangedKeys([]);
+      setLoadError(null);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to load permissions matrix",
-      );
+      setLoadError(err instanceof Error ? err.message : "Could not load the permissions");
     } finally {
       setIsLoading(false);
     }
@@ -110,234 +118,246 @@ export function PermissionsMatrixView() {
     void loadMatrix();
   }, [loadMatrix]);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2800);
-  };
-
   const handleCycleCell = (capId: string, roleId: string) => {
     setCapabilities((prev) =>
       prev.map((cap) => {
         if (cap.id !== capId) return cap;
-        const current = cap.levelsByRole[roleId] ?? "none";
+        const curr = cap.levelsByRole[roleId] ?? "none";
         return {
           ...cap,
-          levelsByRole: {
-            ...cap.levelsByRole,
-            [roleId]: NEXT_LEVEL[current],
-          },
+          levelsByRole: { ...cap.levelsByRole, [roleId]: NEXT_LEVEL[curr] },
         };
       }),
     );
-    const key = `${capId}:${roleId}`;
+    const key = `${capId}::${roleId}`;
     setChangedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
   };
 
-  const handleSaveChanges = async () => {
-    if (changedKeys.length === 0) {
-      showToast("No pending permission changes");
-      return;
-    }
-    const updates = changedKeys
-      .map((key) => {
-        const [capabilityId, roleId] = key.split(":");
-        const cap = capabilities.find((c) => c.id === capabilityId);
-        const accessLevel = cap?.levelsByRole[roleId] ?? "none";
-        return { roleId, capabilityId, accessLevel };
-      })
-      .filter((u) => Boolean(u.roleId && u.capabilityId));
+  const handleSave = async () => {
+    if (changedKeys.length === 0 || isSaving) return;
+    setIsSaving(true);
+    const updates = changedKeys.map((key) => {
+      const [capabilityId, roleId] = key.split("::");
+      const cap = capabilities.find((c) => c.id === capabilityId);
+      const accessLevel = cap?.levelsByRole[roleId] ?? "none";
+      return { capabilityId, roleId, accessLevel };
+    });
 
     try {
       await StaffApi.savePermissionsMatrix(updates);
-      showToast(`Saved ${updates.length} permission changes`);
+      showToast(`Saved ${updates.length} permission change(s)`);
       await loadMatrix();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to save permissions");
+      // Unsaved changes stay highlighted so they can be saved again.
+      showToast(err instanceof Error ? err.message : "Could not save the changes");
+    } finally {
+      setIsSaving(false);
     }
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
       <StaffModuleHeader
         overline="Staff / Permissions"
         title="Permissions"
         actions={
-          <Button
-            type="button"
-            variant="default"
-            size="compact"
-            onClick={() => void handleSaveChanges()}
-          >
-            Save changes
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="workspace"
+              size="compact"
+              onClick={() => router.push("/settings/audit-logs")}
+              className="px-4"
+            >
+              View audit log
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="compact"
+              disabled={changedKeys.length === 0 || isSaving}
+              onClick={handleSave}
+              className="px-4"
+            >
+              {isSaving ? "Saving..." : "Save changes"}
+            </Button>
+          </>
         }
       />
 
       <StaffTabBar active="permissions" />
 
       {toastMsg && (
-        <div className="rounded-[12px] bg-gray-900 text-white px-4 py-2.5 text-[13px] font-medium flex items-center justify-between shadow-floating">
+        <div className="flex items-center justify-between rounded-[12px] bg-surface-inverse px-4 py-2.5 text-caption text-text-inverse shadow-floating">
           <span>{toastMsg}</span>
           <button
             type="button"
             onClick={() => setToastMsg(null)}
-            className="text-text-inverse-muted hover:text-white cursor-pointer"
+            className="cursor-pointer text-text-inverse-muted hover:text-text-inverse"
           >
             <BruviIcon name="close" size="inline" />
           </button>
         </div>
       )}
 
-      {errorMsg && (
-        <div className="rounded-[12px] border border-error/30 bg-error-surface px-4 py-3 text-[13px] text-error flex items-center justify-between">
-          <span>{errorMsg}</span>
-          <Button type="button" variant="workspace" size="sm" onClick={() => void loadMatrix()}>
-            Retry
-          </Button>
-        </div>
-      )}
-
-      <Card className="rounded-[16px] overflow-hidden flex flex-col">
-        <div className="px-5 py-3.5 border-b border-border flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-5 text-[12px] text-text-secondary">
-            <div className="flex items-center gap-2">
-              <PermissionCellIcon level="allowed" />
-              <span>Allowed</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <PermissionCellIcon level="partial" />
-              <span>Partial / needs approval</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <PermissionCellIcon level="none" />
-              <span>Not allowed</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="h-4 w-1 rounded-full bg-warning" />
-              <span>Sensitive · logged, needs PIN</span>
-            </div>
-          </div>
-
-          {changedKeys.length > 0 && (
-            <Badge className="rounded-full bg-surface-brand text-primary border-0 px-3 py-1 text-[11px] font-bold tnum">
-              {changedKeys.length} unsaved{" "}
-              {changedKeys.length === 1 ? "change" : "changes"}
-            </Badge>
-          )}
-        </div>
-
-        <div className="w-full overflow-x-auto">
-          {isLoading ? (
-            <div className="p-5 flex flex-col gap-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-9 w-full rounded-[8px]" />
-              ))}
-            </div>
-          ) : (
-            <table className="w-full min-w-[960px] border-collapse text-left">
-              <thead>
-                <tr className="border-b border-border text-[11px] font-bold uppercase tracking-[0.06em] text-text-muted">
-                  <th className="py-3 pl-5 pr-3 w-24">Area</th>
-                  <th className="py-3 px-3 min-w-[260px]">Capability</th>
-                  {roleColumns.map((col) => (
-                    <th
-                      key={col.id}
-                      className="py-3 px-2 text-center font-bold text-text normal-case text-[12px] tracking-normal"
-                    >
-                      {col.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {capabilities.map((cap, idx) => {
-                  const showArea =
-                    idx === 0 || capabilities[idx - 1].area !== cap.area;
-                  return (
-                    <tr
-                      key={cap.id}
-                      className="bg-white hover:bg-background-subtle/70 transition-colors"
-                    >
-                      <td className="py-3 pl-5 pr-3 text-[11px] font-bold uppercase tracking-[0.06em] text-text-muted align-middle">
-                        {showArea ? cap.area : ""}
-                      </td>
-                      <td className="py-3 px-3 align-middle">
-                        <div className="flex items-center gap-2">
-                          {cap.sensitive && (
-                            <span
-                              title="Sensitive · logged, needs PIN"
-                              className="h-4 w-1 rounded-full bg-warning shrink-0"
-                            />
-                          )}
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <span
-                              className={cn(
-                                "text-[13px] text-text",
-                                cap.sensitive ? "font-bold" : "font-medium",
-                              )}
-                            >
-                              {cap.label}
-                            </span>
-                            {cap.subtitle && (
-                              <span className="text-[11px] text-text-muted">
-                                {cap.subtitle}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      {roleColumns.map((col) => {
-                        const level = cap.levelsByRole[col.id] ?? "none";
-                        const isChanged = changedKeys.includes(
-                          `${cap.id}:${col.id}`,
-                        );
-                        return (
-                          <td key={col.id} className="py-3 px-2 text-center">
-                            <button
-                              type="button"
-                              aria-label={`${cap.label} for ${col.label}: ${level}`}
-                              onClick={() => handleCycleCell(cap.id, col.id)}
-                              className="inline-flex items-center justify-center p-1 rounded-full hover:bg-gray-100 cursor-pointer"
-                            >
-                              <PermissionCellIcon
-                                level={level}
-                                isChanged={isChanged}
-                              />
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        <div className="px-5 py-4 border-t border-border bg-white flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.06em] text-text-muted">
-            <BruviIcon name="time" size={14} />
-            <span>Change log</span>
-          </div>
-          {changeLog.length === 0 ? (
-            <span className="text-[12px] text-text-muted">
-              No permission changes recorded yet.
+      <Card className="flex flex-col overflow-hidden rounded-[16px]">
+        {/* Legend */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
+          <div className="flex flex-wrap items-center gap-5 text-caption text-text-secondary">
+            <span className="inline-flex items-center gap-2">
+              <PermissionCellIcon level="allowed" /> Allowed
             </span>
-          ) : (
-            <div className="flex flex-col gap-1.5 text-[12px]">
+            <span className="inline-flex items-center gap-2">
+              <PermissionCellIcon level="partial" /> Partial / needs approval
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <PermissionCellIcon level="none" /> Not allowed
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="h-4 w-1 rounded-full bg-warning" /> Sensitive ·
+              logged, needs PIN
+            </span>
+          </div>
+          {changedKeys.length > 0 && (
+            <span className="inline-flex items-center rounded-[12px] bg-surface-brand px-3 py-1 text-caption-bold text-primary tnum">
+              {changedKeys.length} unsaved change
+              {changedKeys.length > 1 ? "s" : ""}
+            </span>
+          )}
+        </div>
+
+        {/* Matrix Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] border-collapse">
+            <thead>
+              <tr className="border-b border-border bg-background-subtle/70 text-left">
+                <th className="px-5 py-3 text-overline uppercase text-text-muted">
+                  AREA
+                </th>
+                <th className="px-4 py-3 text-overline uppercase text-text-muted">
+                  CAPABILITY
+                </th>
+                {roleColumns.map((col) => (
+                  <th
+                    key={col.id}
+                    className="px-2 py-3 text-center text-caption-bold text-text"
+                  >
+                    {col.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {isLoading ? (
+                Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={i}>
+                    <td colSpan={12} className="px-5 py-3.5">
+                      <Skeleton className="h-9 w-full rounded-[12px]" />
+                    </td>
+                  </tr>
+                ))
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={12} className="px-5 py-6 text-body-s text-error">
+                    {loadError}{" "}
+                    <button type="button" onClick={() => void loadMatrix()} className="text-label-semi text-primary hover:underline">
+                      Retry
+                    </button>
+                  </td>
+                </tr>
+              ) : (
+                capabilities.map((cap) => (
+                  <tr key={cap.id} className="hover:bg-background-subtle/40">
+                    <td className="px-5 py-3 text-overline uppercase text-text-muted">
+                      {cap.showArea ? cap.area : ""}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        {cap.sensitive && (
+                          <span
+                            aria-hidden
+                            className="h-4 w-1 shrink-0 rounded-full bg-warning"
+                          />
+                        )}
+                        <div>
+                          <span
+                            className={cn(
+                              "text-body-s",
+                              cap.sensitive
+                                ? "text-label-semi text-text"
+                                : "text-text",
+                            )}
+                          >
+                            {cap.label}
+                          </span>
+                          {cap.subtitle && (
+                            <span className="ml-2 text-caption text-text-muted">
+                              {cap.subtitle}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    {roleColumns.map((col) => {
+                      const level = cap.levelsByRole[col.id] ?? "none";
+                      const isChanged = changedKeys.includes(
+                        `${cap.id}::${col.id}`,
+                      );
+                      return (
+                        <td key={col.id} className="px-2 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleCycleCell(cap.id, col.id)}
+                            title="Click to cycle: Allowed → Partial → Not allowed"
+                            className="inline-flex cursor-pointer items-center justify-center rounded-full p-1 hover:bg-background-subtle"
+                          >
+                            <PermissionCellIcon
+                              level={level}
+                              isChanged={isChanged}
+                            />
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Change Log Footer */}
+        <div className="flex flex-col justify-between gap-4 border-t border-border bg-background-subtle/50 px-5 py-4 sm:flex-row sm:items-start">
+          <div className="flex items-start gap-2.5">
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-4 text-caption">
+                <span className="text-overline uppercase text-text-muted">
+                  CHANGE LOG
+                </span>
+              </div>
               {changeLog.map((entry) => (
-                <div key={entry.id} className="flex flex-wrap items-center gap-4">
-                  <span className="w-32 text-text-muted tnum shrink-0">
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center gap-4 text-caption"
+                >
+                  <span className="w-28 text-text-muted tnum">
                     {entry.timestamp}
                   </span>
-                  <span className="text-text-secondary">
+                  <span className="text-label-semi text-text">
                     {entry.actor} · {entry.summary}
                   </span>
                 </div>
               ))}
             </div>
-          )}
+          </div>
+
+          <Link
+            href="/settings/audit-logs"
+            className="shrink-0 text-caption-bold text-primary hover:underline"
+          >
+            Full audit log →
+          </Link>
         </div>
       </Card>
     </div>

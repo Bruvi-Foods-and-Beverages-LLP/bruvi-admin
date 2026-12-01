@@ -1,295 +1,631 @@
 "use client";
 
 import * as React from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { BruviIcon } from "@/components/icons";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StaffAvatar } from "@/components/staff/staff-avatar";
+import { ApproveSwapModal } from "@/components/staff/approve-swap-modal";
+import { FillOpenShiftDrawer } from "@/components/staff/fill-open-shift-drawer";
+import { StaffModuleHeader, StaffTabBar } from "@/components/staff/staff-header-and-tabs";
 import {
-  StaffModuleHeader,
-  StaffTabBar,
-} from "@/components/staff/staff-header-and-tabs";
-import { StaffApi } from "@/lib/api/staff";
+  addDays,
+  clock,
+  dayLabel,
+  dayMonth,
+  errorMessage,
+  initialsOf,
+  StaffManagementApi,
+  type OpenShift,
+  type RotaWeek,
+  type SwapRequest,
+} from "@/lib/api/staff-management";
 import { cn } from "@/lib/utils/cn";
 
-export function ShiftsManagementView() {
-  const [selectedStore, setSelectedStore] = React.useState("BLR-IND");
-  const [storeName, setStoreName] = React.useState("Indiranagar");
-  const [weekStart, setWeekStart] = React.useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
-  const [shifts, setShifts] = React.useState<any[]>([]);
-  const [openShifts, setOpenShifts] = React.useState<any[]>([]);
-  const [swaps, setSwaps] = React.useState<any[]>([]);
-  const [isLoading, setIsLoading] = React.useState(true);
-  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
-  const [toastMsg, setToastMsg] = React.useState<string | null>(null);
+/** Rows shown before "show more". */
+const COLLAPSED_ROWS = 8;
+const TONES = ["sky", "cream", "coffee", "matcha"] as const;
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2800);
+type RotaStore = { id: string; code: string; name: string; city: string; canEdit: boolean };
+
+function hourLabel(hour: number) {
+  return `${hour % 12 || 12} ${hour >= 12 ? "pm" : "am"}`;
+}
+
+export function ShiftsManagementView() {
+  const [stores, setStores] = React.useState<RotaStore[] | null>(null);
+  const [storeId, setStoreId] = React.useState<string>("");
+  const [weekOf, setWeekOf] = React.useState<string | undefined>(undefined);
+  const [rota, setRota] = React.useState<RotaWeek | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+  const [showAllStaff, setShowAllStaff] = React.useState(false);
+  const [activeSwap, setActiveSwap] = React.useState<SwapRequest | null>(null);
+  const [activeOpenShift, setActiveOpenShift] = React.useState<OpenShift | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [toast, setToast] = React.useState<{ text: string; error?: boolean } | null>(null);
+
+  const showToast = (text: string, error = false) => {
+    setToast({ text, error });
+    setTimeout(() => setToast(null), 3200);
   };
 
-  const loadShifts = React.useCallback(async () => {
-    setIsLoading(true);
-    setErrorMsg(null);
+  // Stores this user can see.
+  React.useEffect(() => {
+    StaffManagementApi.listRotaStores()
+      .then((res) => {
+        setStores(res.stores);
+        setStoreId((prev) => prev || res.stores[0]?.id || "");
+      })
+      .catch((e) => setLoadError(errorMessage(e, "Could not load your stores.")));
+  }, []);
+
+  const loadRota = React.useCallback(async () => {
+    if (!storeId) return;
+    setLoading(true);
     try {
-      const res = await StaffApi.getShiftManagement(selectedStore, weekStart);
-      if (res.store?.name) setStoreName(res.store.name);
-      setShifts(res.shifts ?? []);
-      setOpenShifts(res.openShifts ?? []);
-      setSwaps(res.swapRequests ?? []);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to load shift management",
-      );
+      setRota(await StaffManagementApi.getRota(storeId, weekOf));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorMessage(e, "Could not load the rota."));
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
-  }, [selectedStore, weekStart]);
+  }, [storeId, weekOf]);
 
   React.useEffect(() => {
-    void loadShifts();
-  }, [loadShifts]);
+    void loadRota();
+  }, [loadRota]);
 
-  const handlePublishRota = async () => {
+  const store = stores?.find((s) => s.id === storeId) ?? null;
+  const canEdit = store?.canEdit ?? false;
+
+  const run = async (key: string, action: () => Promise<string>) => {
+    setBusy(key);
     try {
-      const res = await StaffApi.publishRota(selectedStore, weekStart);
-      showToast(`Published ${res.publishedCount} draft shift(s) for ${storeName}`);
-      await loadShifts();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to publish rota");
+      showToast(await action());
+      await loadRota();
+    } catch (e) {
+      showToast(errorMessage(e, "That did not work. Try again."), true);
+    } finally {
+      setBusy(null);
     }
   };
 
-  const handleSwapAction = async (id: string, status: "APPROVED" | "DECLINED") => {
-    try {
-      await StaffApi.decideSwap(id, status);
-      showToast(
-        status === "APPROVED"
-          ? "Shift swap approved & rota updated"
-          : "Shift swap declined",
-      );
-      await loadShifts();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to update swap");
-    }
-  };
+  const handleCopyLastWeek = () =>
+    rota &&
+    run("copy", async () => {
+      const res = await StaffManagementApi.copyPreviousWeek(rota.store.id, rota.week.start);
+      return res.copied
+        ? `Copied ${res.copied} shift(s) from last week as drafts${res.skipped ? ` · ${res.skipped} skipped` : ""}`
+        : "Nothing to copy: last week is empty or already on this week";
+    });
 
-  // Group shifts by staff member
-  const staffRows = React.useMemo(() => {
-    const map = new Map<string, { name: string; role: string; shifts: any[] }>();
-    for (const s of shifts) {
-      if (!s.user_id) continue;
-      const cur = map.get(s.user_id) ?? {
-        name: s.users?.full_name || "Staff Member",
-        role: s.role_label || "Barista",
-        shifts: [] as any[],
-      };
-      cur.shifts.push(s);
-      map.set(s.user_id, cur);
-    }
-    return Array.from(map.entries()).map(([id, val]) => ({ id, ...val }));
-  }, [shifts]);
+  const handlePublish = () =>
+    rota &&
+    run("publish", async () => {
+      const res = await StaffManagementApi.publishRota(rota.store.id, rota.week.start);
+      return res.publishedCount
+        ? `Published ${res.publishedCount} draft shift(s) for ${rota.store.name}`
+        : "No draft shifts to publish this week";
+    });
+
+  const handleSwap = (swap: SwapRequest, decision: "APPROVED" | "DECLINED") =>
+    run(`swap-${swap.id}`, async () => {
+      await StaffManagementApi.decideSwap(swap.id, decision);
+      setActiveSwap(null);
+      return decision === "APPROVED" ? "Swap approved and the rota updated" : "Swap declined";
+    });
+
+  if (loadError && !rota) {
+    return (
+      <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+        <StaffModuleHeader overline="Staff / Shifts" title="Shift management" />
+        <StaffTabBar active="shifts" />
+        <Card className="rounded-[16px] p-6">
+          <p className="text-body-s text-error">{loadError}</p>
+          <Button type="button" variant="workspace" size="compact" className="mt-3" onClick={() => void loadRota()}>
+            Retry
+          </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  if (stores && stores.length === 0) {
+    return (
+      <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+        <StaffModuleHeader overline="Staff / Shifts" title="Shift management" />
+        <StaffTabBar active="shifts" />
+        <Card className="rounded-[16px] p-6 text-body-s text-text-secondary">You are not assigned to any store yet.</Card>
+      </div>
+    );
+  }
+
+  const rows = rota?.rows ?? [];
+  const visibleRows = showAllStaff ? rows : rows.slice(0, COLLAPSED_ROWS);
+  const coverage = rota?.coverage;
+  const chartMax = Math.max(
+    4,
+    ...(coverage?.hours.map((h) => Math.max(h.scheduled, h.needed ?? 0)) ?? [0]),
+  );
+  const shortHours = coverage?.hours.filter((h) => h.needed !== null && h.scheduled < h.needed) ?? [];
+  const nowIndex = coverage?.hours.findIndex((h) => h.isNow) ?? -1;
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
       <StaffModuleHeader
-        overline={`Staff / Shifts / ${storeName}`}
+        overline={`Staff / Shifts${rota ? ` / ${rota.store.name}` : ""}`}
         title="Shift management"
         actions={
-          <Button
-            type="button"
-            variant="default"
-            size="compact"
-            onClick={() => void handlePublishRota()}
-          >
-            Publish rota
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="workspace"
+              size="compact"
+              disabled={!rota || !canEdit || busy !== null}
+              title={canEdit ? undefined : "Only the store manager or HQ can change this rota"}
+              onClick={() => void handleCopyLastWeek()}
+              className="px-4"
+            >
+              {busy === "copy" ? "Copying…" : "Copy last week"}
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="compact"
+              disabled={!rota || !canEdit || busy !== null || rota.summary.draftShifts === 0}
+              title={rota && rota.summary.draftShifts === 0 ? "No draft shifts this week" : undefined}
+              onClick={() => void handlePublish()}
+              className="px-4"
+            >
+              {busy === "publish" ? "Publishing…" : "Publish rota"}
+            </Button>
+          </>
         }
       />
 
       <StaffTabBar active="shifts" />
 
-      {toastMsg && (
-        <div className="rounded-[12px] bg-gray-900 text-white px-4 py-2.5 text-[13px] font-medium flex items-center justify-between shadow-floating">
-          <span>{toastMsg}</span>
-          <button
-            type="button"
-            onClick={() => setToastMsg(null)}
-            className="text-text-inverse-muted hover:text-white cursor-pointer"
-          >
+      {toast && (
+        <div
+          role="status"
+          className={cn(
+            "flex items-center justify-between rounded-[12px] px-4 py-2.5 text-caption shadow-floating",
+            toast.error ? "bg-error text-white" : "bg-surface-inverse text-text-inverse",
+          )}
+        >
+          <span>{toast.text}</span>
+          <button type="button" onClick={() => setToast(null)} className="cursor-pointer opacity-80 hover:opacity-100">
             <BruviIcon name="close" size="inline" />
           </button>
         </div>
       )}
 
-      {errorMsg && (
-        <div className="rounded-[12px] border border-error/30 bg-error-surface px-4 py-3 text-[13px] text-error flex items-center justify-between">
-          <span>{errorMsg}</span>
-          <Button type="button" variant="workspace" size="sm" onClick={() => void loadShifts()}>
-            Retry
-          </Button>
-        </div>
-      )}
-
-      <Card className="rounded-[16px] overflow-hidden flex flex-col">
-        <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-title font-sans font-bold text-text tnum">
-              Week starting {weekStart}
-            </h2>
-            <p className="text-[12px] text-text-muted tnum">
-              {storeName} · {staffRows.length} scheduled staff · {shifts.length} shifts
-            </p>
+      {/* Weekly Rota Card */}
+      <Card className="overflow-hidden rounded-[16px]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Previous week"
+                disabled={!rota || loading}
+                onClick={() => rota && setWeekOf(addDays(rota.week.start, -7))}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-text-secondary hover:bg-background-subtle disabled:opacity-50"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next week"
+                disabled={!rota || loading}
+                onClick={() => rota && setWeekOf(addDays(rota.week.start, 7))}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-text-secondary hover:bg-background-subtle disabled:opacity-50"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <div>
+              <h2 className="text-heading-s text-text tnum">
+                {rota ? `${dayMonth(rota.week.start)} – ${dayMonth(rota.week.end)}` : "Loading…"}
+              </h2>
+              {rota && (
+                <p className="text-caption text-text-muted tnum">
+                  {rota.store.name} · {rota.summary.staffCount} staff · {rota.summary.onShiftNow} on shift now ·{" "}
+                  {rota.summary.scheduledHours} h scheduled
+                </p>
+              )}
+            </div>
           </div>
 
-          <div className="relative inline-flex items-center">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-3 text-caption text-text-secondary">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-category-coffee" />
+                Bar
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-info" />
+                Counter
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-category-matcha" />
+                Kitchen
+              </span>
+            </div>
+
             <select
-              aria-label="Select store rota"
-              value={selectedStore}
-              onChange={(e) => setSelectedStore(e.target.value)}
-              className="h-9 appearance-none pl-3.5 pr-8 rounded-[10px] border border-border-input bg-white text-[12px] font-bold text-text cursor-pointer outline-none hover:bg-background-subtle"
+              value={storeId}
+              aria-label="Store"
+              onChange={(e) => {
+                setStoreId(e.target.value);
+                setShowAllStaff(false);
+              }}
+              className="h-9 cursor-pointer rounded-[12px] border border-border-input bg-surface px-3 text-label-semi text-text outline-none focus:border-primary"
             >
-              <option value="BLR-IND">Indiranagar (BLR-IND)</option>
-              <option value="BOM-BAN">Bandra (BOM-BAN)</option>
-              <option value="DEL-HKV">Hauz Khas (DEL-HKV)</option>
-              <option value="BLR-WHF">Whitefield (BLR-WHF)</option>
+              {(stores ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
             </select>
-            <BruviIcon
-              name="chevron-down"
-              size={14}
-              className="pointer-events-none absolute right-2.5 text-text-secondary"
-            />
           </div>
         </div>
 
-        <div className="p-5">
-          {isLoading ? (
-            <div className="flex flex-col gap-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full rounded-[8px]" />
-              ))}
-            </div>
-          ) : staffRows.length === 0 ? (
-            <div className="py-10 text-center text-[13px] text-text-muted">
-              No shifts scheduled for {storeName} from {weekStart}.
-            </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[960px] border-collapse">
+            <thead>
+              <tr className="border-b border-border text-left">
+                <th className="w-[180px] px-5 py-2.5 text-overline uppercase text-text-muted">STAFF</th>
+                {(rota?.week.days ?? []).map((day) => {
+                  const isToday = day === rota?.week.today;
+                  return (
+                    <th
+                      key={day}
+                      className={cn(
+                        "px-2 py-2.5 text-caption-bold",
+                        isToday ? "border-t-2 border-t-primary bg-surface-brand/45 text-primary" : "text-text-secondary",
+                      )}
+                    >
+                      {dayLabel(day)}
+                      {isToday ? " · Today" : ""}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {!rota || loading ? (
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i}>
+                    <td colSpan={8} className="px-5 py-3">
+                      <Skeleton className="h-9 w-full rounded-[8px]" />
+                    </td>
+                  </tr>
+                ))
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-6 text-body-s text-text-secondary">
+                    No staff are assigned to this store yet.
+                  </td>
+                </tr>
+              ) : (
+                visibleRows.map((row, rowIdx) => (
+                  <tr key={row.userId} className="hover:bg-background-subtle/30">
+                    <td className="px-5 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <StaffAvatar initials={initialsOf(row.name)} tone={TONES[rowIdx % TONES.length]} size="sm" />
+                        <div className="min-w-0">
+                          <p className="truncate text-label-semi text-text">{row.name}</p>
+                          <p className="truncate text-caption text-text-muted">{row.roleLabel}</p>
+                        </div>
+                      </div>
+                    </td>
+                    {row.cells.map((cell) => {
+                      const isToday = cell.date === rota.week.today;
+                      const swap =
+                        cell.kind === "swap" ? rota.swaps.find((s) => cell.shifts.some((sh) => sh.id === s.shift?.id)) : undefined;
+                      return (
+                        <td key={cell.date} className={cn("px-1.5 py-2 align-middle", isToday && "bg-surface-brand/30")}>
+                          {cell.kind === "shift" && (
+                            <div
+                              title={cell.draft ? "Draft · not published yet" : undefined}
+                              className={cn(
+                                "rounded-[6px] px-2.5 py-1.5 text-caption-bold tnum",
+                                cell.station === "counter" && "bg-info-surface text-primary",
+                                cell.station === "bar" && "bg-category-coffee-surface text-category-coffee",
+                                cell.station === "kitchen" && "bg-category-matcha-surface text-category-matcha",
+                                !cell.station && "bg-background-subtle text-text",
+                                cell.draft && "border border-dashed border-border-strong",
+                              )}
+                            >
+                              {cell.label}
+                            </div>
+                          )}
+                          {cell.kind === "swap" && (
+                            <button
+                              type="button"
+                              onClick={() => swap && setActiveSwap(swap)}
+                              className="w-full cursor-pointer rounded-[6px] border border-dashed border-warning bg-warning-surface px-2.5 py-1.5 text-left text-caption-bold text-warning tnum hover:opacity-90"
+                            >
+                              {cell.label}
+                            </button>
+                          )}
+                          {cell.kind === "leave" && (
+                            <div className="rounded-[6px] border border-border bg-surface px-2.5 py-1.5 text-caption text-text-muted">
+                              {cell.label}
+                            </div>
+                          )}
+                          {cell.kind === "off" && <span className="px-2 text-caption text-text-muted">{cell.label}</span>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3">
+          {rows.length > COLLAPSED_ROWS ? (
+            <button
+              type="button"
+              onClick={() => setShowAllStaff((v) => !v)}
+              className="cursor-pointer text-caption-bold text-primary hover:underline"
+            >
+              {showAllStaff ? "Show fewer staff" : `+ ${rows.length - COLLAPSED_ROWS} more staff`}
+            </button>
           ) : (
-            <div className="divide-y divide-border">
-              {staffRows.map((row) => (
-                <div
-                  key={row.id}
-                  className="py-3 flex flex-wrap items-center justify-between gap-4"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <StaffAvatar
-                      initials={row.name
-                        .split(/\s+/)
-                        .map((p) => p[0]?.toUpperCase() ?? "")
-                        .join("")
-                        .slice(0, 2)}
-                      size="sm"
-                    />
-                    <div>
-                      <div className="text-[13px] font-bold text-text">{row.name}</div>
-                      <div className="text-[11px] text-text-muted">{row.role}</div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {row.shifts.map((s) => (
-                      <span
-                        key={s.id}
-                        className="rounded-[8px] bg-surface-brand px-2.5 py-1 text-[11px] font-bold text-primary tnum"
-                      >
-                        {s.shift_date} · {String(s.start_time).slice(0, 5)}–
-                        {String(s.end_time).slice(0, 5)} ({s.station_kind})
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <span />
+          )}
+          {rota && (
+            <span className="text-caption text-text-muted">
+              {rota.summary.draftShifts
+                ? `${rota.summary.draftShifts} draft shift(s) not published yet`
+                : "All shifts published"}
+              {rota.summary.openShifts ? ` · ${rota.summary.openShifts} open` : ""}
+            </span>
           )}
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        <Card className="rounded-[16px] p-5 flex flex-col gap-3.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-title font-sans font-bold text-text">
-              Open shifts · network
-            </h2>
-            <Badge className="rounded-full bg-warning-surface text-warning border-0 px-2.5 py-0.5 text-[11px] font-bold tnum">
-              {openShifts.length} unfilled
-            </Badge>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+        {/* Coverage */}
+        <Card className="flex flex-col gap-5 rounded-[16px] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-title text-text">
+                Coverage{coverage && coverage.date === rota?.week.today ? " · today" : coverage ? ` · ${dayMonth(coverage.date)}` : ""}
+              </h2>
+              <p className="mt-0.5 text-caption text-text-secondary">
+                Staff scheduled per hour
+                {coverage?.hasTargets ? " vs staff needed" : " · no staffing targets set for this day"}
+              </p>
+            </div>
+            {shortHours.length > 0 && (
+              <span className="inline-flex items-center rounded-[12px] bg-error-surface px-2.5 py-1 text-caption-bold text-error tnum">
+                Short {Math.min(...shortHours.map((h) => (h.needed ?? 0) - h.scheduled))}–
+                {Math.max(...shortHours.map((h) => (h.needed ?? 0) - h.scheduled))} staff · {shortHours.length} hour(s)
+              </span>
+            )}
           </div>
-          {openShifts.length === 0 ? (
-            <span className="text-[12px] text-text-muted">No open shifts right now.</span>
-          ) : (
-            <div className="divide-y divide-border">
-              {openShifts.map((shift) => (
-                <div key={shift.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[13px] font-bold text-text">
-                      {shift.outlets?.name ?? "Store"} · {shift.role_label}
+
+          {coverage && (
+            <div className="relative pt-4">
+              <div className="relative flex h-[220px] items-end gap-2 border-b border-border pb-1">
+                {[1, 2, 3, 4].map((line) => (
+                  <div
+                    key={line}
+                    aria-hidden
+                    className="pointer-events-none absolute left-0 right-0 border-t border-border/60"
+                    style={{ bottom: `${line * 20}%` }}
+                  />
+                ))}
+                {nowIndex >= 0 && (
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute bottom-0 top-0 border-l border-dashed border-text-muted"
+                    style={{ left: `${((nowIndex + 0.5) / coverage.hours.length) * 100}%` }}
+                  />
+                )}
+                {coverage.hours.map((pt) => {
+                  const isShort = pt.needed !== null && pt.scheduled < pt.needed;
+                  return (
+                    <div
+                      key={pt.hour}
+                      className="relative z-10 flex h-full flex-1 flex-col items-center justify-end"
+                      title={`${hourLabel(pt.hour)}: ${pt.scheduled} scheduled${pt.needed !== null ? `, ${pt.needed} needed` : ""}`}
+                    >
+                      <div
+                        className={cn("w-full max-w-[26px] rounded-t-[4px] transition-all", isShort ? "bg-error" : "bg-primary")}
+                        style={{ height: `${Math.round((pt.scheduled / chartMax) * 100)}%` }}
+                      />
                     </div>
-                    <div className="text-[11px] text-text-muted tnum">
-                      {shift.shift_date} · {String(shift.start_time).slice(0, 5)}–
-                      {String(shift.end_time).slice(0, 5)}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  );
+                })}
+                {coverage.hasTargets && (
+                  <svg
+                    viewBox={`0 0 ${coverage.hours.length * 10} 100`}
+                    preserveAspectRatio="none"
+                    className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+                  >
+                    <polyline
+                      fill="none"
+                      stroke="#6b4430"
+                      strokeWidth="1.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={coverage.hours
+                        .map((pt, idx) => `${idx * 10 + 5},${100 - Math.round(((pt.needed ?? 0) / chartMax) * 100)}`)
+                        .join(" ")}
+                    />
+                  </svg>
+                )}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-caption text-text-muted tnum">
+                {coverage.hours
+                  .filter((_, i) => i % 3 === 0 || i === coverage.hours.length - 1)
+                  .map((pt) => (
+                    <span key={pt.hour} className={pt.isNow ? "text-label-semi text-text" : undefined}>
+                      {hourLabel(pt.hour)}
+                      {pt.isNow ? " · now" : ""}
+                    </span>
+                  ))}
+              </div>
             </div>
           )}
+
+          <div className="flex flex-wrap items-center gap-5 text-caption text-text-secondary">
+            <span className="inline-flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-[2px] bg-primary" />
+              Scheduled staff
+            </span>
+            {coverage?.hasTargets && (
+              <>
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-[2px] bg-error" />
+                  Under target
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-0.5 w-3.5 bg-category-coffee" />
+                  Needed
+                </span>
+              </>
+            )}
+          </div>
         </Card>
 
-        <Card className="rounded-[16px] p-5 flex flex-col gap-3.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-title font-sans font-bold text-text">Swap requests</h2>
-            <span className="text-[12px] text-text-muted tnum">
-              {swaps.length} pending
-            </span>
-          </div>
-          {swaps.length === 0 ? (
-            <span className="text-[12px] text-text-muted">No pending swap requests.</span>
-          ) : (
-            swaps.map((swap) => (
-              <div
-                key={swap.id}
-                className="rounded-[12px] bg-background-subtle p-3.5 flex flex-col gap-3"
-              >
-                <div className="flex items-center justify-between gap-2 text-[13px] font-bold text-text">
-                  <span>{swap.from_user?.full_name ?? "Staff"}</span>
-                  <span className="text-warning">⇄</span>
-                  <span>{swap.to_user?.full_name ?? "Replacement"}</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant="workspace"
-                    size="sm"
-                    onClick={() => void handleSwapAction(swap.id, "DECLINED")}
-                  >
-                    Decline
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    onClick={() => void handleSwapAction(swap.id, "APPROVED")}
-                  >
-                    Approve swap
-                  </Button>
-                </div>
+        <div className="flex flex-col gap-4">
+          {/* Open shifts */}
+          <Card className="flex flex-col gap-4 rounded-[16px] p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-title text-text">Open shifts · next 2 weeks</h2>
+              <span className="inline-flex items-center rounded-[12px] bg-warning-surface px-2.5 py-0.5 text-caption-bold text-warning tnum">
+                {(rota?.openShifts ?? []).length} unfilled
+              </span>
+            </div>
+
+            {(rota?.openShifts ?? []).length === 0 ? (
+              <p className="text-body-s text-text-muted">No open shifts at your stores.</p>
+            ) : (
+              <div className="divide-y divide-border">
+                {rota!.openShifts.map((os, idx) => {
+                  const editable = stores?.find((s) => s.id === os.store.id)?.canEdit ?? false;
+                  return (
+                    <div key={os.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "mt-0.5 h-8 w-1 shrink-0 rounded-full",
+                            os.severity === "urgent" && "bg-error",
+                            os.severity === "warning" && "bg-warning",
+                            os.severity === "normal" && "bg-border-strong",
+                          )}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-label-semi text-text">
+                            {os.store.name} · {os.roleLabel}
+                          </p>
+                          <p className={cn("truncate text-caption", os.severity === "urgent" ? "text-error" : "text-text-secondary")}>
+                            {dayMonth(os.date)} · {clock(os.start)}–{clock(os.end)}
+                            {os.uncovered ? " · uncovered now" : ""}
+                            {os.offersSent ? ` · offered to ${os.offersSent}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant={idx === 0 && !os.offersSent ? "default" : "workspace"}
+                        size="compact"
+                        disabled={!editable}
+                        title={editable ? undefined : "Only that store’s manager or HQ can offer this shift"}
+                        onClick={() => setActiveOpenShift(os)}
+                        className="shrink-0 px-3"
+                      >
+                        {os.offersSent ? "Offer to more" : "Offer to staff"}
+                      </Button>
+                    </div>
+                  );
+                })}
               </div>
-            ))
-          )}
-        </Card>
+            )}
+          </Card>
+
+          {/* Swap requests */}
+          <Card className="flex flex-col gap-4 rounded-[16px] p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-title text-text">Swap requests</h2>
+              <span className="text-caption text-text-muted tnum">{(rota?.swaps ?? []).length} pending</span>
+            </div>
+
+            {(rota?.swaps ?? []).length === 0 ? (
+              <p className="text-body-s text-text-muted">No swap requests waiting.</p>
+            ) : (
+              rota!.swaps.map((sw) => (
+                <div key={sw.id} className="space-y-3 rounded-[12px] bg-background-subtle p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-label-semi text-text">{sw.from?.name ?? "—"}</p>
+                      <p className="text-caption text-text-secondary tnum">
+                        {sw.shift ? `${dayLabel(sw.shift.date)} · ${clock(sw.shift.start)}–${clock(sw.shift.end)}` : "—"}
+                      </p>
+                    </div>
+                    <span className="text-body-s text-text-muted">⇄</span>
+                    <div className="text-right">
+                      <p className="text-label-semi text-text">{sw.to?.name ?? "—"}</p>
+                      <p className={cn("text-caption", sw.checks.toIsFree ? "text-text-secondary" : "text-error")}>
+                        {sw.checks.toIsFree ? `${sw.checks.toHoursThisWeek} h this week` : "Already working then"}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-caption text-text-muted">
+                    Requested {dayMonth(sw.requestedAt.slice(0, 10))}
+                    {sw.reason ? ` · ${sw.reason}` : ""}
+                    {sw.checks.sameRole ? " · same role" : " · different roles"}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Button
+                      type="button"
+                      variant="workspace"
+                      size="compact"
+                      disabled={busy !== null}
+                      onClick={() => void handleSwap(sw, "DECLINED")}
+                    >
+                      Decline
+                    </Button>
+                    <Button type="button" variant="default" size="compact" disabled={busy !== null} onClick={() => setActiveSwap(sw)}>
+                      Review swap
+                    </Button>
+                  </div>
+                </div>
+              ))
+            )}
+          </Card>
+        </div>
       </div>
+
+      <ApproveSwapModal
+        swap={activeSwap}
+        storeName={rota?.store.name ?? ""}
+        busy={activeSwap ? busy === `swap-${activeSwap.id}` : false}
+        onClose={() => setActiveSwap(null)}
+        onDecision={(decision) => activeSwap && void handleSwap(activeSwap, decision)}
+      />
+
+      <FillOpenShiftDrawer
+        shift={activeOpenShift}
+        onClose={() => setActiveOpenShift(null)}
+        onSent={(offered, bonus) => {
+          setActiveOpenShift(null);
+          showToast(`Offered the shift to ${offered} ${offered === 1 ? "person" : "people"}${bonus ? " (+₹200 bonus)" : ""}`);
+          void loadRota();
+        }}
+      />
     </div>
   );
 }

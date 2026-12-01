@@ -11,6 +11,7 @@ import { RecipeMethodCard } from "@/components/recipes/detail/recipe-method-card
 import { RecipeMediaPreviewCard } from "@/components/recipes/detail/recipe-media-preview-card";
 import { RecipeMarginCard } from "@/components/recipes/detail/recipe-margin-card";
 import { RecipeAllergensCard } from "@/components/recipes/detail/recipe-allergens-card";
+import { ArchiveRecipeModal } from "@/components/recipes/archive-recipe-modal";
 import { Loader2, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
@@ -32,6 +33,7 @@ export default function RecipeDetailPage() {
   const [recipe, setRecipe] = React.useState<RecipeDetailItem | null>(null);
   const [activeSizeCode, setActiveSizeCode] = React.useState<string>("large");
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
+  const [isArchiveOpen, setIsArchiveOpen] = React.useState<boolean>(false);
   const [notification, setNotification] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -109,11 +111,26 @@ export default function RecipeDetailPage() {
       <RecipeDetailHeader
         recipe={recipe}
         onOpenVersionHistory={() =>
-          showNotification("Opening version history log for " + recipe.name)
+          router.push(`/recipes/${recipeId}/versions`)
         }
         onCreateNewVersion={() =>
-          showNotification("Initiating draft v" + (parseInt(recipe.version.replace(/\D/g, "") || "4", 10) + 1) + " checkout")
+          router.push(`/recipes/${recipeId}/edit`)
         }
+        onArchiveClick={() => setIsArchiveOpen(true)}
+      />
+
+      <ArchiveRecipeModal
+        isOpen={isArchiveOpen}
+        onClose={() => setIsArchiveOpen(false)}
+        onConfirmArchive={({ reason }) => {
+          setIsArchiveOpen(false);
+          showNotification(`${recipe.name} archived (${reason})`);
+        }}
+        recipeName={recipe.name}
+        recipeCode={recipe.sku}
+        liveStoresCount={recipe.liveStoresCount || 12}
+        grossMarginPercent={activeFormulation?.marginPercentage ?? 66}
+        targetMarginPercent={75}
       />
 
       {/* 2. Size Switcher Tabs (Figma Frame 474:230028) */}
