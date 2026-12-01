@@ -63,6 +63,14 @@ export const SIDEBAR_NAV_SECTIONS: SidebarNavSection[] = [
         category: "Operations",
       },
       {
+        title: "Delivery",
+        href: "/delivery",
+        iconName: "delivery",
+        requiredCapability: "orders:view",
+        description: "Own-fleet live dispatch, rider roster, delivery zones, payouts, incidents, and unit economics.",
+        category: "Operations",
+      },
+      {
         title: "Stores",
         href: "/stores",
         iconName: "store",

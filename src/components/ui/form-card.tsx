@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils/cn";
 
 interface FormCardProps {
   title: string;
-  description: string;
+  description?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -21,7 +21,7 @@ export function FormCard({ title, description, action, children, className }: Fo
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h2 className="text-title text-text">{title}</h2>
-          <p className="text-body-s text-text-muted">{description}</p>
+          {description && <p className="text-body-s text-text-muted">{description}</p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </div>
