@@ -7,6 +7,7 @@ export interface StaffAvatarProps {
   initials: string;
   size?: "xs" | "sm" | "md" | "lg";
   tone?: "sky" | "cream" | "coffee" | "matcha";
+  dashed?: boolean;
   className?: string;
 }
 
@@ -28,6 +29,7 @@ export function StaffAvatar({
   initials,
   size = "md",
   tone = "sky",
+  dashed = false,
   className,
 }: StaffAvatarProps) {
   return (
@@ -35,7 +37,9 @@ export function StaffAvatar({
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-full font-sans font-bold select-none",
         SIZE_MAP[size],
-        TONE_MAP[tone],
+        dashed
+          ? "border border-dashed border-[#8EA8C3] bg-white text-text-secondary"
+          : TONE_MAP[tone],
         className,
       )}
     >

@@ -9,15 +9,24 @@ interface LabDetailKpiRowProps {
 }
 
 export function LabDetailKpiRow({ batch }: LabDetailKpiRowProps) {
-  const sold = batch.cupsSold || 2340;
-  const total = batch.totalCups || 4000;
-  const pctSold = total > 0 ? Math.round((sold / total) * 100) : 58;
-  const revenueLakhs = ((sold * (batch.pricePaise || 26000)) / 10000000).toFixed(2);
-  const rating = batch.rating ?? 4.5;
-  const ratingCount = batch.ratingCount || 312;
-  const buyAgain = batch.wouldBuyAgainPct ?? 61;
+  const sold = batch.cupsSold ?? 0;
+  const total = batch.totalCups ?? 0;
+  const pctSold = total > 0 ? Math.round((sold / total) * 100) : 0;
+  const pricePaise = batch.pricePaise ?? 0;
+  const revenueLakhs = ((sold * pricePaise) / 10000000).toFixed(2);
+  const rating = batch.rating ?? 0;
+  const ratingCount = batch.ratingCount ?? 0;
+  const ratingRate = sold > 0 ? ((ratingCount / sold) * 100).toFixed(1) : "0.0";
+  const buyAgain = batch.wouldBuyAgainPct ?? 0;
   const promoteBar = 60;
   const diffPromote = buyAgain - promoteBar;
+  const endDateObj = batch.endDate ? new Date(batch.endDate) : null;
+  const daysLeft = endDateObj
+    ? Math.max(0, Math.ceil((endDateObj.getTime() - Date.now()) / 86400000))
+    : null;
+  const endStr = endDateObj
+    ? endDateObj.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+    : "TBD";
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5 w-full">
@@ -44,7 +53,7 @@ export function LabDetailKpiRow({ batch }: LabDetailKpiRowProps) {
           <span className="text-price-l text-[#0F2340]">₹{revenueLakhs}L</span>
         </div>
         <div className="text-caption text-[#55647A]">
-          @ ₹{Math.round((batch.pricePaise || 26000) / 100)} / cup retail
+          @ ₹{Math.round(pricePaise / 100)} / cup retail
         </div>
       </div>
 
@@ -59,7 +68,7 @@ export function LabDetailKpiRow({ batch }: LabDetailKpiRowProps) {
           <span className="text-caption text-[#55647A]">/ 5.0</span>
         </div>
         <div className="text-caption text-[#55647A]">
-          {ratingCount.toLocaleString()} ratings (13.3% rate)
+          {ratingCount.toLocaleString()} ratings ({ratingRate}% rate)
         </div>
       </div>
 
@@ -93,11 +102,13 @@ export function LabDetailKpiRow({ batch }: LabDetailKpiRowProps) {
           PILOT WINDOW
         </span>
         <div className="flex items-baseline gap-1 my-0.5">
-          <span className="text-price-l text-[#0F2340]">7 days</span>
-          <span className="text-caption text-[#55647A]">left</span>
+          <span className="text-price-l text-[#0F2340]">
+            {daysLeft !== null ? `${daysLeft} days` : "—"}
+          </span>
+          {daysLeft !== null && <span className="text-caption text-[#55647A]">left</span>}
         </div>
         <div className="text-caption text-[#55647A]">
-          Day 8 of 15 · Ends 10 Oct
+          {batch.windowLabel || `Ends ${endStr}`}
         </div>
       </div>
     </div>

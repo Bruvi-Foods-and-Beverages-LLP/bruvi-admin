@@ -1,4 +1,4 @@
-export type StaffStatus = "ON_SHIFT" | "OFF" | "LEAVE" | "INVITED";
+export type StaffStatus = "ON_SHIFT" | "OFF" | "LEAVE" | "INVITED" | "ACCEPTED";
 
 export type StaffScope = "Store" | "Warehouse" | "HQ";
 
@@ -8,8 +8,10 @@ export type PermissionAccessLevel = "allowed" | "partial" | "none";
 
 export interface StaffCertification {
   id: string;
+  code?: string;
   label: string;
   status: "valid" | "expiring" | "expired";
+  expiresAt?: string | null;
   detail?: string;
 }
 
@@ -25,6 +27,10 @@ export interface StaffMember {
   storeName: string;
   status: StaffStatus;
   statusMeta: string;
+  hireId?: string | null;
+  invitedAt?: string | null;
+  acceptedAt?: string | null;
+  clockedInAt?: string | null;
   phoneMasked: string;
   certifications: StaffCertification[];
   joinedLabel: string;

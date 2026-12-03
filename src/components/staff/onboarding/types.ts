@@ -97,10 +97,3 @@ export function initials(name: string | null | undefined): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1][0] ?? "") : "")).toUpperCase();
 }
 
-export const APP_LABELS: Record<string, string> = {
-  STAFF_APP: "Staff app",
-  KDS: "KDS",
-  POS: "POS",
-  WAREHOUSE_APP: "Warehouse app",
-  HQ_ADMIN: "HQ Admin",
-};

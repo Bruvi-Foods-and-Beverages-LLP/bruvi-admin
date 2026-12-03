@@ -45,6 +45,7 @@ export function StoreDetailHeader({
     menu: "Menu",
     devices: "Devices",
     staff: "Staff",
+    delivery: "Delivery",
   };
 
   return (

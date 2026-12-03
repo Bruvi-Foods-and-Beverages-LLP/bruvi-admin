@@ -5,6 +5,8 @@ import { useAppStore } from "@/stores/use-app-store";
 export interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
   timeoutMs?: number;
+  /** "blob" returns the body as a Blob (e.g. a document image), with the same auth and refresh. */
+  responseType?: "blob";
 }
 
 export class ApiClientError extends Error {
@@ -35,7 +37,7 @@ class ApiClient {
   }
 
   public async request<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-    const { params, timeoutMs = 15000, headers, ...restOptions } = options;
+    const { params, timeoutMs = 15000, headers, responseType, ...restOptions } = options;
 
     let url = `${this.baseUrl}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
 
@@ -117,6 +119,10 @@ class ApiClient {
           };
         }
         throw new ApiClientError(response.status, errorPayload);
+      }
+
+      if (responseType === "blob") {
+        return (await response.blob()) as unknown as T;
       }
 
       if (!isJson) {

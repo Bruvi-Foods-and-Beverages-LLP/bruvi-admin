@@ -10,43 +10,22 @@ interface RatingsFeedbackCardProps {
   quotes?: CustomerQuote[];
 }
 
-const DEFAULT_DIST: RatingDistribution[] = [
-  { stars: 5, pct: 64, count: 520 },
-  { stars: 4, pct: 24, count: 195 },
-  { stars: 3, pct: 8, count: 65 },
-  { stars: 2, pct: 3, count: 24 },
-  { stars: 1, pct: 1, count: 8 },
-];
-
-const DEFAULT_QUOTES: CustomerQuote[] = [
-  {
-    quote: "“Best matcha drink I’ve had in Bangalore. Please make this permanent!”",
-    author: "Priya M. · Indiranagar",
-    rating: 5,
-  },
-  {
-    quote: "“Great balance of acidity and grassy matcha. Perfect 4 pm refresher.”",
-    author: "Rahul K. · Koramangala",
-    rating: 5,
-  },
-  {
-    quote: "“A bit too tart on first sip, but after stirring it was lovely.”",
-    author: "Ananya S. · Bandra",
-    rating: 4,
-  },
-];
-
 export function RatingsFeedbackCard({
-  distribution = DEFAULT_DIST,
-  sweetnessSentiment = "52% “just right”, 31% “too tart”",
-  quotes = DEFAULT_QUOTES,
+  distribution = [],
+  sweetnessSentiment = "No sweetness feedback yet",
+  quotes = [],
 }: RatingsFeedbackCardProps) {
+  const totalCount = distribution.reduce((acc, d) => acc + d.count, 0);
+  const avgStars =
+    totalCount > 0
+      ? (distribution.reduce((acc, d) => acc + d.stars * d.count, 0) / totalCount).toFixed(1)
+      : "—";
   return (
     <div className="rounded-[16px] border border-[#dce2ea] bg-white p-5 shadow-2xs flex flex-col gap-5">
       <div className="flex items-center justify-between pb-3 border-b border-[#dce2ea]">
         <h3 className="text-title text-[#0F2340]">Ratings & feedback</h3>
         <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-[#EBF1DE] text-[#566F2C] border border-[#C6D8A8]">
-          ★ 4.5 average (812 reviews)
+          ★ {avgStars} average ({totalCount} reviews)
         </span>
       </div>
 
@@ -79,9 +58,6 @@ export function RatingsFeedbackCard({
           SWEETNESS SENSORY SENTIMENT
         </span>
         <span className="text-caption-bold text-[#0F2340]">{sweetnessSentiment}</span>
-        <span className="text-[11px] text-[#55647A]">
-          Mumbai outlets rate tartness higher than Bangalore — consider adjusting syrup ratio for national rollout.
-        </span>
       </div>
 
       {/* Customer Review Quotes */}
