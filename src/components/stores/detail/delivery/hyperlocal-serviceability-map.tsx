@@ -34,7 +34,9 @@ export function HyperlocalServiceabilityMap({
   const circleRef = React.useRef<google.maps.Circle | null>(null);
   const lineRef = React.useRef<{ setMap: (m: any) => void; setPath: (p: any) => void; setOptions: (o: any) => void } | null>(null);
   const onDropChangeRef = React.useRef(onDropChange);
-  onDropChangeRef.current = onDropChange;
+  React.useEffect(() => {
+    onDropChangeRef.current = onDropChange;
+  }, [onDropChange]);
 
   const [mapType, setMapType] = React.useState<"roadmap" | "hybrid">("roadmap");
   const [loading, setLoading] = React.useState(true);

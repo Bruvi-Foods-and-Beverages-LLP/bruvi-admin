@@ -37,48 +37,26 @@ function formatStatusLabel(rawStatus: string): string {
     .join(" ");
 }
 
+export const ORDER_STATUS_STYLE: Record<string, { badge: string; dot: string }> = {
+  New: { badge: "bg-[#e4f0fa] text-[#22629e]", dot: "bg-[#22629e]" },
+  Accepted: { badge: "bg-[#ebe9fe] text-[#4c35b5]", dot: "bg-[#4c35b5]" },
+  Preparing: { badge: "bg-[#fdf0d8] text-[#9a5b00]", dot: "bg-[#9a5b00]" },
+  Ready: { badge: "bg-[#dff5f2] text-[#0f6b60]", dot: "bg-[#0f6b60]" },
+  "Out for delivery": { badge: "bg-[#e0f2fe] text-[#0369a1]", dot: "bg-[#0369a1]" },
+  Completed: { badge: "bg-[#e3f4ea] text-[#1f7a4d]", dot: "bg-[#1f7a4d]" },
+  Delayed: { badge: "bg-[#fce8e6] text-[#c0352b]", dot: "bg-[#c0352b]" },
+  Cancelled: { badge: "bg-[#fdecec] text-[#b42318]", dot: "bg-[#b42318]" },
+  "Part refund": { badge: "bg-[#fff1e6] text-[#b54708]", dot: "bg-[#b54708]" },
+  Refunded: { badge: "bg-[#f3e8ff] text-[#6b21a8]", dot: "bg-[#6b21a8]" },
+  "Pending payment": { badge: "bg-[#fef9c3] text-[#854d0e]", dot: "bg-[#854d0e]" },
+};
+
 export function OrderStatusBadge({ status, className }: OrderStatusBadgeProps) {
   const displayLabel = formatStatusLabel(status);
 
-  // Exact Figma Foundations & Node 225:153858 Token Colors
-  let styleClasses = "bg-[#f5f7fa] text-[#3f4b5e]"; // Default neutral
-
-  switch (displayLabel) {
-    case "New":
-    case "Accepted":
-      // VariableID:1:16 (info-surface #e4f0fa) / VariableID:1:15 (info #22629e) - Blue
-      styleClasses = "bg-[#e4f0fa] text-[#22629e]";
-      break;
-
-    case "Preparing":
-      // VariableID:1:12 (warning-surface #fdf0d8) / VariableID:1:11 (warning #9a5b00)
-      styleClasses = "bg-[#fdf0d8] text-[#9a5b00]";
-      break;
-
-    case "Ready":
-    case "Completed":
-      // VariableID:1:10 (success-surface #e3f4ea) / VariableID:1:9 (success #1f7a4d)
-      styleClasses = "bg-[#e3f4ea] text-[#1f7a4d]";
-      break;
-
-    case "Delayed":
-    case "Delayed 14m":
-      // VariableID:1:14 (error-surface #fce8e6) / VariableID:1:13 (error #c0352b)
-      styleClasses = "bg-[#fce8e6] text-[#c0352b]";
-      break;
-
-    case "Cancelled":
-    case "Part refund":
-    case "Refunded":
-      // VariableID:1:43 (bg-subtle #f5f7fa) / VariableID:1:49 (text-secondary #3f4b5e)
-      styleClasses = "bg-[#f5f7fa] text-[#3f4b5e]";
-      break;
-
-    case "Pending payment":
-      // VariableID:1:12 (warning-surface #fdf0d8) / VariableID:1:11 (warning #9a5b00)
-      styleClasses = "bg-[#fdf0d8] text-[#9a5b00]";
-      break;
-  }
+  const styleClasses = displayLabel.startsWith("Delayed")
+    ? ORDER_STATUS_STYLE.Delayed.badge
+    : (ORDER_STATUS_STYLE[displayLabel]?.badge ?? "bg-[#f5f7fa] text-[#3f4b5e]");
 
   return (
     <div

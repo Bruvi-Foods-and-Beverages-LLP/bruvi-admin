@@ -153,6 +153,27 @@ export function useChecklistEvents(
   return useLiveEvent<ChecklistChangeEvent>("checklist.updated", accept, onChange, templateId ?? "");
 }
 
+export interface AnnouncementsChangeEvent {
+  announcementId: string | null;
+}
+
+/**
+ * Announcements changed: one written, sent, taken down, read or got. `null` means a reconnect or
+ * the tab came back, so refetch.
+ */
+export function useAnnouncementsEvents(
+  onChange: (event: AnnouncementsChangeEvent | null) => void,
+): { connected: boolean } {
+  const accept = React.useCallback(() => true, []);
+  return useLiveEvent<AnnouncementsChangeEvent>("announcements.updated", accept, onChange, "announcements");
+}
+
+/** Training changed: the catalog, an assignment, a certificate. `null` means a reconnect, so refetch. */
+export function useTrainingEvents(onChange: (event: { at: string } | null) => void): { connected: boolean } {
+  const accept = React.useCallback(() => true, []);
+  return useLiveEvent<{ at: string }>("training.updated", accept, onChange, "training");
+}
+
 export interface TasksChangeEvent {
   area: "tasks" | "temperature" | "issues";
   outletId: string | null;

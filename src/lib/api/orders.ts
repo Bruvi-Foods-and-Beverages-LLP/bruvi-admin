@@ -16,19 +16,64 @@ import {
 } from '@/features/orders/types';
 import { AdminOrderMapper } from '@/features/orders/mappers';
 
+function resolveDateRange(dateFilter?: string): { from?: string; to?: string } {
+  if (!dateFilter || dateFilter === 'All') return {};
+
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+  const endOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+  const now = new Date();
+
+  if (dateFilter === 'Today') {
+    return { from: startOfDay(now).toISOString(), to: endOfDay(now).toISOString() };
+  }
+  if (dateFilter === 'Yesterday') {
+    const y = new Date(now);
+    y.setDate(y.getDate() - 1);
+    return { from: startOfDay(y).toISOString(), to: endOfDay(y).toISOString() };
+  }
+  if (dateFilter === 'Last 7 days') {
+    const start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    return { from: startOfDay(start).toISOString(), to: endOfDay(now).toISOString() };
+  }
+  if (dateFilter === 'Last 30 days') {
+    const start = new Date(now);
+    start.setDate(start.getDate() - 29);
+    return { from: startOfDay(start).toISOString(), to: endOfDay(now).toISOString() };
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateFilter)) {
+    const [y, m, day] = dateFilter.split('-').map(Number);
+    const picked = new Date(y, m - 1, day);
+    if (!Number.isNaN(picked.getTime())) {
+      return { from: startOfDay(picked).toISOString(), to: endOfDay(picked).toISOString() };
+    }
+  }
+  return {};
+}
+
+function buildOrdersParams(filters: OrdersQueryFilters = {}): Record<string, string | number | undefined> {
+  const params: Record<string, string | number | undefined> = {};
+  if (filters.search) params.q = filters.search;
+  if (filters.tab && filters.tab !== 'ALL') params.tab = filters.tab.toLowerCase();
+  if (filters.store && filters.store !== 'All' && filters.store !== 'All 12') {
+    params.outletIds = filters.store;
+  }
+  if (filters.channel && filters.channel !== 'All') params.channel = filters.channel;
+  if (filters.status && filters.status !== 'All') params.status = filters.status;
+  const { from, to } = resolveDateRange(filters.date);
+  if (from) params.from = from;
+  if (to) params.to = to;
+  if (filters.page) params.page = filters.page;
+  if (filters.limit) params.limit = filters.limit;
+  return params;
+}
+
 export const OrdersApi = {
   /**
    * Search, filter, and paginate omnichannel orders
    */
   async getOrders(filters: OrdersQueryFilters = {}, ifNoneMatch?: string): Promise<OrdersListResponse> {
-    const params: Record<string, string | number | undefined> = {};
-
-    if (filters.search) params.q = filters.search;
-    if (filters.tab && filters.tab !== 'ALL') params.tab = filters.tab.toLowerCase();
-    if (filters.channel && filters.channel !== 'All') params.channel = filters.channel;
-    if (filters.status && filters.status !== 'All') params.status = filters.status;
-    if (filters.page) params.page = filters.page;
-    if (filters.limit) params.limit = filters.limit;
+    const params = buildOrdersParams(filters);
 
     const headers: Record<string, string> = {};
     if (ifNoneMatch) {
@@ -194,10 +239,10 @@ export const OrdersApi = {
    */
   getExportUrl(filters: OrdersQueryFilters = {}): string {
     const params = new URLSearchParams();
-    if (filters.search) params.set('q', filters.search);
-    if (filters.tab && filters.tab !== 'ALL') params.set('tab', filters.tab.toLowerCase());
-    if (filters.channel && filters.channel !== 'All') params.set('channel', filters.channel);
-    if (filters.status && filters.status !== 'All') params.set('status', filters.status);
+    const built = buildOrdersParams({ ...filters, page: undefined, limit: undefined });
+    for (const [k, v] of Object.entries(built)) {
+      if (v !== undefined && v !== '') params.set(k, String(v));
+    }
     return `/api/proxy/admin/orders/export.csv?${params.toString()}`;
   },
 };

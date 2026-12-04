@@ -15,6 +15,9 @@ import { StaffAvatar } from "@/components/staff/staff-avatar";
 import { OffboardStaffModal } from "@/components/staff/offboard-staff-modal";
 import { StaffDocuments } from "@/components/staff/staff-documents";
 import { ShiftEditorDrawer } from "@/components/staff/shift-editor-drawer";
+import { StaffAccessTab } from "@/components/staff/detail/staff-access-tab";
+import { StaffPerformanceTab } from "@/components/staff/detail/staff-performance-tab";
+import { StaffScheduleTab } from "@/components/staff/detail/staff-schedule-tab";
 import { StaffApi, StaffRoleApiRow } from "@/lib/api/staff";
 import {
   clock,
@@ -311,6 +314,92 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
   const firstDay = detail.schedule[0]?.date;
   const lastDay = detail.schedule[detail.schedule.length - 1]?.date;
 
+  const canAddShift = Boolean(rotaAccess && rotaAccess.storeId === homeStoreId && detail.employmentStatus !== "DEACTIVATED");
+
+  const accessCard = (
+    <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-title text-text">Access</h2>
+        {!left && (
+          <button
+            type="button"
+            onClick={() => setEditingAccess((v) => !v)}
+            className="cursor-pointer text-label-semi text-primary hover:underline"
+          >
+            {editingAccess ? "Done" : "Edit"}
+          </button>
+        )}
+      </div>
+      <div className="space-y-3">
+        {apps.map((app) => {
+          const row = detail.access.find((a) => a.appKey === app.appKey);
+          const isGranted = Boolean(row?.isGranted);
+          const scope =
+            app.appKey === "STAFF_APP" && detail.staffApp
+              ? detail.staffApp.signedIn
+                ? `signed in on ${phoneName(detail.staffApp)} · ${lastSeen(detail.staffApp.lastSeenAt)}`
+                : "not signed in yet"
+              : row?.scopeLabel || app.defaultScope;
+          return (
+            <div key={app.appKey} className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <BruviIcon name={app.icon as BruviIconName} size={15} className="shrink-0 text-text-muted" />
+                <span className="truncate text-body-s text-text">
+                  {app.label} · {scope}
+                </span>
+              </div>
+              {editingAccess ? (
+                <Switch
+                  checked={isGranted}
+                  disabled={busyApp === app.appKey}
+                  onCheckedChange={(v) => void handleToggleAccess(app.appKey, v)}
+                />
+              ) : (
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center rounded-[12px] px-2.5 py-0.5 text-caption-bold",
+                    isGranted ? "bg-success-surface text-success" : "bg-error-surface text-error",
+                  )}
+                >
+                  {isGranted ? "Granted" : "No access"}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+
+  const documentsCard = (
+    <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
+      <h2 className="text-title text-text">Certifications & documents</h2>
+      <div className="space-y-3">
+        {detail.certifications.length === 0 && detail.documents.length === 0 && (
+          <p className="text-body-s text-text-secondary">No certifications or documents on file.</p>
+        )}
+        {detail.certifications.map((c) => (
+          <div key={c.id} className="flex items-start gap-2.5">
+            <Award className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
+            <div className="min-w-0">
+              <p className="text-label-semi text-text">{c.title}</p>
+              <p className="text-caption text-text-muted">
+                {[
+                  c.issuedAt ? `Passed ${dayMonth(c.issuedAt.slice(0, 10))}` : null,
+                  c.expiresAt ? `valid to ${dayMonth(c.expiresAt.slice(0, 10))}` : null,
+                  c.status !== "VALID" && c.status !== "ACTIVE" ? c.status.toLowerCase() : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "—"}
+              </p>
+            </div>
+          </div>
+        ))}
+        <StaffDocuments userId={detail.id} documents={detail.documents} onChanged={() => void loadDetail()} onToast={showToast} />
+      </div>
+    </Card>
+  );
+
   return (
     <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-10">
       {/* Header */}
@@ -422,7 +511,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
           { id: "overview" as const, label: "Overview" },
           { id: "schedule" as const, label: "Schedule" },
           { id: "performance" as const, label: "Performance" },
-          { id: "access" as const, label: "Access" },
+          { id: "access" as const, label: "Access & documents" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -455,10 +544,11 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
         </div>
       )}
 
+      {activeTab === "overview" ? (
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         {/* Left Column */}
         <div className="flex min-w-0 flex-col gap-4">
-          {(activeTab === "overview" || activeTab === "performance") && (
+          {(
             <Card className="flex flex-col gap-4 rounded-[16px] p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -540,7 +630,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
             </Card>
           )}
 
-          {(activeTab === "overview" || activeTab === "schedule") && (
+          {(
             <Card className="flex flex-col gap-4 rounded-[16px] p-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex flex-wrap items-baseline gap-2.5">
@@ -550,7 +640,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
                   </span>
                 </div>
                 <div className="flex items-center gap-3">
-                  {rotaAccess && rotaAccess.storeId === homeStoreId && detail.employmentStatus !== "DEACTIVATED" && (
+                  {canAddShift && (
                     <Button type="button" variant="workspace" size="compact" onClick={() => setAddingShift(true)} className="px-3">
                       Add shift
                     </Button>
@@ -599,7 +689,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
             </Card>
           )}
 
-          {activeTab === "overview" && (
+          {(
             <Card className="flex flex-col gap-3 rounded-[16px] p-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-title text-text">Notes</h2>
@@ -678,91 +768,29 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
             </div>
           </Card>
 
-          {(activeTab === "overview" || activeTab === "access") && (
-            <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-title text-text">Access</h2>
-                {!left && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingAccess((v) => !v)}
-                    className="cursor-pointer text-label-semi text-primary hover:underline"
-                  >
-                    {editingAccess ? "Done" : "Edit"}
-                  </button>
-                )}
-              </div>
-              <div className="space-y-3">
-                {apps.map((app) => {
-                  const row = detail.access.find((a) => a.appKey === app.appKey);
-                  const isGranted = Boolean(row?.isGranted);
-                  const scope =
-                    app.appKey === "STAFF_APP" && detail.staffApp
-                      ? detail.staffApp.signedIn
-                        ? `signed in on ${phoneName(detail.staffApp)} · ${lastSeen(detail.staffApp.lastSeenAt)}`
-                        : "not signed in yet"
-                      : row?.scopeLabel || app.defaultScope;
-                  return (
-                    <div key={app.appKey} className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <BruviIcon name={app.icon as BruviIconName} size={15} className="shrink-0 text-text-muted" />
-                        <span className="truncate text-body-s text-text">
-                          {app.label} · {scope}
-                        </span>
-                      </div>
-                      {editingAccess ? (
-                        <Switch
-                          checked={isGranted}
-                          disabled={busyApp === app.appKey}
-                          onCheckedChange={(v) => void handleToggleAccess(app.appKey, v)}
-                        />
-                      ) : (
-                        <span
-                          className={cn(
-                            "inline-flex shrink-0 items-center rounded-[12px] px-2.5 py-0.5 text-caption-bold",
-                            isGranted ? "bg-success-surface text-success" : "bg-error-surface text-error",
-                          )}
-                        >
-                          {isGranted ? "Granted" : "No access"}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          )}
+          {accessCard}
 
-          {(activeTab === "overview" || activeTab === "access") && (
-            <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
-              <h2 className="text-title text-text">Certifications & documents</h2>
-              <div className="space-y-3">
-                {detail.certifications.length === 0 && detail.documents.length === 0 && (
-                  <p className="text-body-s text-text-secondary">No certifications or documents on file.</p>
-                )}
-                {detail.certifications.map((c) => (
-                  <div key={c.id} className="flex items-start gap-2.5">
-                    <Award className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
-                    <div className="min-w-0">
-                      <p className="text-label-semi text-text">{c.title}</p>
-                      <p className="text-caption text-text-muted">
-                        {[
-                          c.issuedAt ? `Passed ${dayMonth(c.issuedAt.slice(0, 10))}` : null,
-                          c.expiresAt ? `valid to ${dayMonth(c.expiresAt.slice(0, 10))}` : null,
-                          c.status !== "VALID" && c.status !== "ACTIVE" ? c.status.toLowerCase() : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "—"}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-                <StaffDocuments userId={detail.id} documents={detail.documents} onChanged={() => void loadDetail()} onToast={showToast} />
-              </div>
-            </Card>
-          )}
+          {documentsCard}
         </div>
       </div>
+      ) : activeTab === "schedule" ? (
+        <StaffScheduleTab
+          staffId={detail.id}
+          homeStoreId={homeStoreId}
+          onAddShift={canAddShift ? () => setAddingShift(true) : undefined}
+        />
+      ) : activeTab === "performance" ? (
+        <StaffPerformanceTab staffId={detail.id} canManage={!left} />
+      ) : (
+        <StaffAccessTab
+          staffId={detail.id}
+          timezone={tz}
+          canManage={!left}
+          appsCard={accessCard}
+          documentsCard={documentsCard}
+          onToast={showToast}
+        />
+      )}
 
       {/* Edit Profile Modal */}
       {editOpen && (

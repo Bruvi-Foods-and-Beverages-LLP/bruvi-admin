@@ -27,7 +27,7 @@ export function NeedsAttentionCard({
   };
 
   return (
-    <div className="w-full lg:w-[400px] rounded-[16px] bg-white border border-[#dce2ea] overflow-hidden flex flex-col shadow-sm min-h-[522px]">
+    <div className="w-full lg:w-[400px] rounded-[16px] bg-white border border-[#dce2ea] overflow-hidden flex flex-col shadow-sm">
       {/* Header */}
       <div className="px-5 py-4 border-b border-[#dce2ea] flex items-center justify-between">
         <h2 className="font-sans font-extrabold text-[18px] leading-[26px] text-[#0f2340]">
@@ -42,7 +42,7 @@ export function NeedsAttentionCard({
 
       {/* Items List or Empty State */}
       {items.length > 0 ? (
-        <div className="divide-y divide-[#dce2ea] flex-1">
+        <div className="divide-y divide-[#dce2ea]">
           {items.map((item) => (
             <div
               key={item.id}
@@ -57,10 +57,10 @@ export function NeedsAttentionCard({
 
               {/* Title & Subtitle */}
               <div className="flex-1 min-w-0 pr-2">
-                <h3 className="font-sans font-bold text-[14px] leading-[20px] text-[#0f2340]">
+                <h3 className="font-sans font-bold text-[14px] leading-[20px] text-[#0f2340] truncate">
                   {item.title}
                 </h3>
-                <p className="font-sans font-medium text-[12px] leading-[16px] text-[#3f4b5e] mt-0.5">
+                <p className="font-sans font-medium text-[12px] leading-[16px] text-[#3f4b5e] mt-0.5 line-clamp-2">
                   {item.subtitle}
                 </p>
               </div>
@@ -85,7 +85,7 @@ export function NeedsAttentionCard({
           ))}
         </div>
       ) : (
-        <div className="py-20 px-6 text-center flex flex-col items-center justify-center flex-1">
+        <div className="py-12 px-6 text-center flex flex-col items-center justify-center">
           <div className="w-10 h-10 rounded-full bg-[#e3f4ea] text-[#1f7a4d] flex items-center justify-center font-bold text-lg mb-2">
             ✓
           </div>
@@ -93,7 +93,7 @@ export function NeedsAttentionCard({
             All systems normal
           </p>
           <p className="font-sans font-normal text-[12px] leading-[16px] text-[#3f4b5e] mt-1 max-w-[240px]">
-            No operational alerts or critical issues requiring immediate action.
+            No operational alerts or unresolved support chats requiring immediate action.
           </p>
         </div>
       )}

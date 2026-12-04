@@ -12,7 +12,8 @@ export type StaffSectionTab =
   | "timesheets"
   | "checklists"
   | "tasks"
-  | "announcements";
+  | "announcements"
+  | "training";
 
 interface StaffModuleHeaderProps {
   overline: string;
@@ -54,6 +55,7 @@ const STAFF_TABS: Array<{ id: StaffSectionTab; label: string; href: string }> = 
   { id: "checklists", label: "Checklists", href: "/staff/checklists" },
   { id: "tasks", label: "Tasks", href: "/staff/tasks" },
   { id: "announcements", label: "Announcements", href: "/staff/announcements" },
+  { id: "training", label: "Training", href: "/staff/training" },
 ];
 
 export function StaffTabBar({ active }: { active: StaffSectionTab }) {

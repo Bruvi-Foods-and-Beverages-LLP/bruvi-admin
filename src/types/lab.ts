@@ -173,9 +173,8 @@ export interface CreateLabBatchPayload {
   pilotStoreIds?: string[];
   pilotCities?: string[];
   isAllStores?: boolean;
-  endDate?: string;
   imagePath?: string;
-  pilotStores?: string[];
+  recipeId?: string;
   recipeName?: string;
   recipeCostPaise?: number;
   tastingNotes?: string[];

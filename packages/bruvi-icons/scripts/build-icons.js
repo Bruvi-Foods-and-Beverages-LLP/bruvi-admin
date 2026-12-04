@@ -18,22 +18,14 @@ for (const file of files) {
   const viewBox = viewBoxMatch ? viewBoxMatch[1] : "0 0 24 24";
 
   // Extract inner SVG content
-  let inner = content
+  const inner = content
     .replace(/<svg[^>]*>/i, "")
     .replace(/<\/svg>/i, "")
     .trim();
 
-  // Convert stroke-width to strokeWidth, etc. for React compatibility
-  inner = inner
-    .replace(/stroke-width=/g, "strokeWidth=")
-    .replace(/stroke-linecap=/g, "strokeLinecap=")
-    .replace(/stroke-linejoin=/g, "strokeLinejoin=")
-    .replace(/stroke-miterlimit=/g, "strokeMiterlimit=")
-    .replace(/clip-path=/g, "clipPath=")
-    .replace(/clip-rule=/g, "clipRule=")
-    .replace(/fill-rule=/g, "fillRule=")
-    .replace(/fill-opacity=/g, "fillOpacity=")
-    .replace(/stroke-opacity=/g, "strokeOpacity=");
+  // Kept as SVG attributes (stroke-width, stroke-linecap…): the markup is
+  // injected as raw HTML, where React-style names (strokeWidth) are ignored
+  // and every glyph falls back to a 1px, square-ended stroke.
 
   iconsMap[name] = {
     viewBox,
