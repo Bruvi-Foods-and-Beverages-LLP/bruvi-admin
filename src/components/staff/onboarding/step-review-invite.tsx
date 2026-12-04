@@ -1,11 +1,11 @@
 "use client";
 
 import { AlertTriangle, Calendar, CheckCircle2, Clock, FileText, Pencil, Send } from "lucide-react";
+import { appLabel, useStaffCatalog } from "@/lib/api/staff-catalog";
 import { FormCard } from "@/components/ui/form-card";
 import type { HireValidation } from "@/lib/api/staff-onboarding";
 import {
   addDays,
-  APP_LABELS,
   appliesToRole,
   formatDay,
   maskPhoneDisplay,
@@ -25,9 +25,19 @@ const STEP_LABELS: Record<1 | 2 | 3 | 4, string> = {
 interface StepReviewInviteProps extends StepProps {
   validation: HireValidation | null;
   onJumpToStep: (step: OnboardingStep) => void;
+  isAcceptedHire?: boolean;
 }
 
-export function StepReviewInvite({ hire, options, stores, context, validation, onJumpToStep }: StepReviewInviteProps) {
+export function StepReviewInvite({
+  hire,
+  options,
+  stores,
+  context,
+  validation,
+  onJumpToStep,
+  isAcceptedHire = false,
+}: StepReviewInviteProps) {
+  const catalog = useStaffCatalog();
   const role = roleOf(options, hire.roleId);
   const level = role?.levels.find((l) => l.id === hire.levelId) ?? null;
   const store = stores.find((s) => s.id === hire.outletId) ?? null;
@@ -57,7 +67,9 @@ export function StepReviewInvite({ hire, options, stores, context, validation, o
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
               <div className="min-w-0 space-y-2">
-                <p className="text-label-semi text-warning">Finish these before sending the invite</p>
+                <p className="text-label-semi text-warning">
+                  {isAcceptedHire ? "Finish these before approving" : "Finish these before sending the invite"}
+                </p>
                 {incomplete.map((s) => (
                   <div key={s}>
                     <button
@@ -127,7 +139,7 @@ export function StepReviewInvite({ hire, options, stores, context, validation, o
 
         <FormCard title="Access & training" action={<EditButton step={4} onJump={onJumpToStep} />}>
           <div className="space-y-3">
-            <Row label="Apps" value={hire.appKeys.map((k) => APP_LABELS[k] ?? k).join(", ") || "None"} />
+            <Row label="Apps" value={hire.appKeys.map((k) => appLabel(catalog, k)).join(", ") || "None"} />
             <Row label="Training" value={training.map((t) => t.name).join(", ") || "None"} />
             <Row label="Buddy" value={buddy?.name ?? "None"} />
           </div>
@@ -136,34 +148,62 @@ export function StepReviewInvite({ hire, options, stores, context, validation, o
 
       {/* Right Column */}
       <div className="space-y-4">
-        <FormCard title="When you send the invite">
-          <div className="space-y-4">
-            <Effect
-              icon={Send}
-              title="SMS with the staff app link"
-              subtitle={hire.phone ? `To ${maskPhoneDisplay(hire.phone)} · they sign in with this phone` : "Add their phone first"}
-            />
-            {offerLetter && (
+        <FormCard title={isAcceptedHire ? "When you approve & activate" : "When you send the invite"}>
+          {isAcceptedHire ? (
+            <div className="space-y-4">
+              <Effect
+                icon={CheckCircle2}
+                title="Staff profile activated"
+                subtitle={`${hire.employeeCode ? `${hire.employeeCode} · ` : ""}Active status and store access enabled`}
+              />
               <Effect
                 icon={FileText}
-                title="Offer letter for e-sign"
-                subtitle={[
-                  hire.email ? "By email" : "In the staff app (no email given)",
-                  hire.firstDay ? `due ${formatDay(addDays(hire.firstDay, offerLetter.dueOffsetDays))}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                title="Payroll & documents ready"
+                subtitle={
+                  validation?.derived.monthlyGrossPaise
+                    ? `${rupees(validation.derived.monthlyGrossPaise)}/mo · ready for ${hire.firstDay ? formatDay(hire.firstDay) : "first"} payroll`
+                    : "Pay & documents configured"
+                }
               />
-            )}
-            <Effect
-              icon={Calendar}
-              title={`First week added to the ${store?.name ?? "store"} rota`}
-              subtitle={context?.approver.name ? `${context.approver.name} is told` : "The store manager is told"}
-            />
-          </div>
+              <Effect
+                icon={Calendar}
+                title={`Added to ${store?.name ?? "store"} rota`}
+                subtitle={
+                  hire.appKeys.length > 0
+                    ? `Apps enabled: ${hire.appKeys.map((k) => appLabel(catalog, k)).join(", ")}`
+                    : "Staff app enabled"
+                }
+              />
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <Effect
+                icon={Send}
+                title="SMS with the staff app link"
+                subtitle={hire.phone ? `To ${maskPhoneDisplay(hire.phone)} · they sign in with this phone` : "Add their phone first"}
+              />
+              {offerLetter && (
+                <Effect
+                  icon={FileText}
+                  title="Offer letter for e-sign"
+                  subtitle={[
+                    hire.email ? "By email" : "In the staff app (no email given)",
+                    hire.firstDay ? `due ${formatDay(addDays(hire.firstDay, offerLetter.dueOffsetDays))}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+              )}
+              <Effect
+                icon={Calendar}
+                title={`First week added to the ${store?.name ?? "store"} rota`}
+                subtitle={context?.approver.name ? `${context.approver.name} is told` : "The store manager is told"}
+              />
+            </div>
+          )}
         </FormCard>
 
-        {context && (
+        {!isAcceptedHire && context && (
           <div
             className={
               context.approver.autoApprovedForYou

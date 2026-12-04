@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { useStaffEvents } from "@/hooks/use-staff-events";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Check } from "lucide-react";
 import { BruviIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,33 +13,60 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StaffAvatar } from "@/components/staff/staff-avatar";
+import { InviteStaffDrawer } from "@/components/staff/invite-staff-drawer";
 import {
   StaffModuleHeader,
   StaffTabBar,
 } from "@/components/staff/staff-header-and-tabs";
 import { StaffKpiStrip } from "@/components/staff/staff-kpi-strip";
 import { StaffApi, StaffRoleApiRow } from "@/lib/api/staff";
+import { StaffManagementApi } from "@/lib/api/staff-management";
+import { StaffOnboardingApi, type HireableStore } from "@/lib/api/staff-onboarding";
 import { StaffMember, StaffStatus } from "@/types/staff";
 import { cn } from "@/lib/utils/cn";
 
-const STATUS_BADGE: Record<StaffStatus, { label: string; className: string }> = {
+const STATUS_BADGE: Record<StaffStatus, { label: string; className: string; hasOrangeTick?: boolean }> = {
   ON_SHIFT: { label: "On shift", className: "bg-success-surface text-success" },
   OFF: { label: "Off", className: "bg-gray-100 text-text-secondary" },
   LEAVE: { label: "Leave", className: "bg-warning-surface text-warning" },
   INVITED: { label: "Invited", className: "bg-info-surface text-info" },
+  ACCEPTED: { label: "Accepted", className: "bg-warning-surface text-warning", hasOrangeTick: true },
 };
+
+const SIMPLE_CERT_OPTIONS = [
+  { code: "FOOD_SAFETY", title: "Food safety" },
+  { code: "FIRST_AID", title: "First aid" },
+];
+
+function formatShortDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function formatClockTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: false });
+}
 
 export function PeopleDirectoryView() {
   const router = useRouter();
   const [members, setMembers] = React.useState<StaffMember[]>([]);
   const [rolesList, setRolesList] = React.useState<StaffRoleApiRow[]>([]);
+  const [networkStores, setNetworkStores] = React.useState<HireableStore[]>([]);
   const [kpis, setKpis] = React.useState({
     onShiftNow: 0,
     totalStaff: 0,
     openShifts: 0,
+    openShiftsStores: "All stores staffed",
     certificationsExpiring: 0,
+    expiringCertsDetail: "Within 30 days",
     onLeave: 0,
     invited: 0,
+    accepted: 0,
   });
   const [totalCount, setTotalCount] = React.useState(0);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -50,6 +79,12 @@ export function PeopleDirectoryView() {
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [page, setPage] = React.useState(1);
   const [openMenuId, setOpenMenuId] = React.useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = React.useState(false);
+  const [resendingHireId, setResendingHireId] = React.useState<string | null>(null);
+  const [certModalMember, setCertModalMember] = React.useState<StaffMember | null>(null);
+  const [certTitle, setCertTitle] = React.useState("Food safety");
+  const [certExpiresAt, setCertExpiresAt] = React.useState("");
+  const [savingCert, setSavingCert] = React.useState(false);
   const [toastMsg, setToastMsg] = React.useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -63,10 +98,16 @@ export function PeopleDirectoryView() {
         if (res?.roles) setRolesList(res.roles);
       })
       .catch(() => { });
+    StaffOnboardingApi.listStores()
+      .then((res) => {
+        if (res?.stores) setNetworkStores(res.stores);
+      })
+      .catch(() => { });
   }, []);
 
-  const loadDirectory = React.useCallback(async () => {
-    setIsLoading(true);
+  /** `quiet` (live updates) refreshes in place, without the loading skeleton. */
+  const loadDirectory = React.useCallback(async (quiet = false) => {
+    if (!quiet) setIsLoading(true);
     setErrorMsg(null);
     try {
       const res = await StaffApi.listStaff({
@@ -80,39 +121,76 @@ export function PeopleDirectoryView() {
       });
 
       setMembers(
-        (res.staff ?? []).map((s) => ({
-          id: s.id,
-          empCode: s.empCode,
-          name: s.name,
-          initials:
-            s.name
-              .split(/\s+/)
-              .map((p) => p[0]?.toUpperCase() ?? "")
-              .join("")
-              .slice(0, 2) || "ST",
-          avatarTone: "sky",
-          roleId: s.roleId,
-          roleName: s.roleName,
-          storeId: s.storeId ?? "unassigned",
-          storeName: s.storeName,
-          status: s.status,
-          statusMeta: s.empCode,
-          phoneMasked: s.phoneMasked,
-          certifications: (s.certifications ?? []).map((c) => ({
-            id: c.id,
-            label: c.label,
-            status: c.status,
-          })),
-          joinedLabel: s.joinedAt
-            ? new Date(s.joinedAt).toLocaleDateString("en-IN", {
-              month: "short",
-              year: "numeric",
-            })
-            : "—",
-          isPendingOnboarding: s.status === "INVITED",
-        })),
+        (res.staff ?? []).map((s) => {
+          const isPending =
+            typeof s.isPendingOnboarding === "boolean"
+              ? s.isPendingOnboarding
+              : s.status === "INVITED" || s.status === "ACCEPTED";
+          const invitedDate = formatShortDate(s.invitedAt);
+          const clockTime = formatClockTime(s.clockedInAt);
+          const statusMeta =
+            s.status === "INVITED"
+              ? invitedDate
+                ? `Invite sent ${invitedDate}`
+                : "Invite sent"
+              : s.status === "ACCEPTED"
+                ? "Accepted · Complete onboarding"
+                : s.status === "ON_SHIFT" && clockTime
+                  ? `${s.empCode} · clocked in ${clockTime}`
+                  : s.empCode;
+
+          return {
+            id: s.id,
+            empCode: s.empCode,
+            name: s.name,
+            initials:
+              s.name
+                .split(/\s+/)
+                .map((p) => p[0]?.toUpperCase() ?? "")
+                .join("")
+                .slice(0, 2) || "ST",
+            avatarTone: "sky",
+            roleId: s.roleId,
+            roleName: s.roleName,
+            storeId: s.storeId ?? "unassigned",
+            storeName: s.storeName,
+            status: s.status,
+            statusMeta,
+            hireId: s.hireId ?? null,
+            invitedAt: s.invitedAt ?? null,
+            acceptedAt: s.acceptedAt ?? null,
+            clockedInAt: s.clockedInAt ?? null,
+            phoneMasked: s.phoneMasked,
+            certifications: (s.certifications ?? []).map((c) => ({
+              id: c.id,
+              code: c.code,
+              label: c.label,
+              status: c.status,
+              expiresAt: c.expiresAt ?? null,
+            })),
+            joinedLabel: isPending
+              ? "—"
+              : s.joinedAt
+                ? new Date(s.joinedAt).toLocaleDateString("en-IN", {
+                  month: "short",
+                  year: "numeric",
+                })
+                : "—",
+            isPendingOnboarding: isPending,
+          };
+        }),
       );
-      setKpis(res.kpis);
+      setKpis({
+        onShiftNow: res.kpis.onShiftNow,
+        totalStaff: res.kpis.totalStaff,
+        openShifts: res.kpis.openShifts,
+        openShiftsStores: res.kpis.openShiftsStores ?? "All stores staffed",
+        certificationsExpiring: res.kpis.certificationsExpiring,
+        expiringCertsDetail: res.kpis.expiringCertsDetail ?? "Within 30 days",
+        onLeave: res.kpis.onLeave,
+        invited: res.kpis.invited,
+        accepted: res.kpis.accepted ?? 0,
+      });
       setTotalCount(res.total);
     } catch (err) {
       setErrorMsg(
@@ -124,14 +202,57 @@ export function PeopleDirectoryView() {
     }
   }, [search, storeFilter, roleFilter, statusFilter, certExpiringOnly, page]);
 
+  // Clock-ins, new hires accepting, documents and other admins' edits show up live.
+  useStaffEvents(() => void loadDirectory(true));
+
   React.useEffect(() => {
     void loadDirectory();
   }, [loadDirectory]);
 
-  const stores = React.useMemo(
-    () => Array.from(new Set(members.map((m) => m.storeName).filter((s) => s !== "Unassigned"))),
-    [members],
-  );
+  const stores = React.useMemo(() => {
+    if (networkStores.length > 0) {
+      return networkStores.map((s) => s.name);
+    }
+    return Array.from(
+      new Set(members.map((m) => m.storeName).filter((s) => s !== "Unassigned")),
+    );
+  }, [networkStores, members]);
+
+  const handleResendInvite = async (e: React.MouseEvent, hireId: string, name: string) => {
+    e.stopPropagation();
+    setResendingHireId(hireId);
+    try {
+      await StaffOnboardingApi.resendInvite(hireId);
+      showToast(`Invite resent to ${name}`);
+      await loadDirectory(true);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not resend invite");
+    } finally {
+      setResendingHireId(null);
+    }
+  };
+
+  const handleAddCertification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!certModalMember) return;
+    setSavingCert(true);
+    try {
+      const preset = SIMPLE_CERT_OPTIONS.find((c) => c.title === certTitle);
+      await StaffApi.addStaffCertification(certModalMember.id, {
+        code: preset?.code,
+        title: certTitle,
+        expiresAt: certExpiresAt || null,
+      });
+      showToast(`Added ${certTitle} for ${certModalMember.name}`);
+      setCertModalMember(null);
+      setCertExpiresAt("");
+      await loadDirectory(true);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not add certification");
+    } finally {
+      setSavingCert(false);
+    }
+  };
 
   const allSelected =
     members.length > 0 && members.every((m) => selectedIds.includes(m.id));
@@ -195,7 +316,7 @@ export function PeopleDirectoryView() {
               type="button"
               variant="default"
               size="compact"
-              onClick={() => router.push("/staff/new")}
+              onClick={() => setInviteOpen(true)}
               className="gap-1.5"
             >
               <span>Invite staff</span>
@@ -238,11 +359,12 @@ export function PeopleDirectoryView() {
         totalStaff={kpis.totalStaff}
         storesCount={Math.max(stores.length, 1)}
         openShiftsCount={kpis.openShifts}
-        openShiftsStores="Live across network"
+        openShiftsStores={kpis.openShiftsStores}
         expiringCertsCount={kpis.certificationsExpiring}
-        expiringCertsDetail="Within 30 days"
+        expiringCertsDetail={kpis.expiringCertsDetail}
         onLeaveCount={kpis.onLeave}
         invitedCount={kpis.invited}
+        acceptedCount={kpis.accepted}
       />
 
       <Card className="rounded-[16px] border border-border bg-white shadow-2xs overflow-hidden flex flex-col">
@@ -277,7 +399,9 @@ export function PeopleDirectoryView() {
                 }}
                 className="h-9 appearance-none pl-3 pr-7 rounded-[10px] border border-primary bg-surface-brand/40 text-[12px] font-bold text-text cursor-pointer outline-none"
               >
-                <option value="ALL">Store: All</option>
+                <option value="ALL">
+                  {stores.length > 0 ? `Store: All ${stores.length}` : "Store: All"}
+                </option>
                 {stores.map((s) => (
                   <option key={s} value={s}>
                     Store: {s}
@@ -330,6 +454,7 @@ export function PeopleDirectoryView() {
                 <option value="OFF">Off</option>
                 <option value="LEAVE">Leave</option>
                 <option value="INVITED">Invited</option>
+                <option value="ACCEPTED">Accepted</option>
               </select>
               <BruviIcon
                 name="chevron-down"
@@ -411,11 +536,20 @@ export function PeopleDirectoryView() {
               ) : (
                 members.map((member) => {
                   const isSelected = selectedIds.includes(member.id);
-                  const badge = STATUS_BADGE[member.status];
+                  const badge = STATUS_BADGE[member.status] ?? STATUS_BADGE.OFF;
+                  const isInvitedOrAccepted =
+                    member.status === "INVITED" || member.status === "ACCEPTED";
+                  const rowHref =
+                    member.status === "ACCEPTED" && member.hireId
+                      ? `/staff/new?hire=${member.hireId}`
+                      : member.status === "INVITED" && member.hireId
+                        ? `/staff/onboarding?hire=${member.hireId}`
+                        : `/staff/${member.id}`;
+
                   return (
                     <tr
                       key={member.id}
-                      onClick={() => router.push(`/staff/${member.id}`)}
+                      onClick={() => router.push(rowHref)}
                       className={cn(
                         "transition-colors cursor-pointer",
                         isSelected
@@ -434,13 +568,32 @@ export function PeopleDirectoryView() {
                       </td>
                       <td className="py-3.5 px-3">
                         <div className="flex items-center gap-3">
-                          <StaffAvatar initials={member.initials} tone={member.avatarTone} />
+                          <StaffAvatar
+                            initials={member.initials}
+                            tone={member.avatarTone}
+                            dashed={isInvitedOrAccepted}
+                          />
                           <div className="flex flex-col min-w-0">
                             <span className="font-sans text-[13px] leading-5 font-bold text-text truncate">
                               {member.name}
                             </span>
                             <span className="font-sans text-[11px] leading-4 text-text-muted truncate tnum">
                               {member.statusMeta}
+                              {member.status === "INVITED" && member.hireId && (
+                                <>
+                                  {" · "}
+                                  <button
+                                    type="button"
+                                    disabled={resendingHireId === member.hireId}
+                                    onClick={(e) =>
+                                      void handleResendInvite(e, member.hireId!, member.name)
+                                    }
+                                    className="font-semibold text-primary hover:underline cursor-pointer disabled:opacity-50"
+                                  >
+                                    {resendingHireId === member.hireId ? "Sending…" : "Resend"}
+                                  </button>
+                                </>
+                              )}
                             </span>
                           </div>
                         </div>
@@ -454,15 +607,18 @@ export function PeopleDirectoryView() {
                       <td className="py-3.5 px-3">
                         <Badge
                           className={cn(
-                            "rounded-full px-2.5 py-0.5 text-[11px] font-bold border-0",
+                            "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold border-0",
                             badge.className,
                           )}
                         >
-                          {badge.label}
+                          {badge.hasOrangeTick && (
+                            <Check className="h-3 w-3 stroke-[2.5] text-warning" />
+                          )}
+                          <span>{badge.label}</span>
                         </Badge>
                       </td>
                       <td className="py-3.5 px-3 text-[13px] text-text-secondary tnum whitespace-nowrap">
-                        {member.phoneMasked}
+                        <PhoneCell staffId={member.id} masked={member.phoneMasked} />
                       </td>
                       <td className="py-3.5 px-3">
                         {member.isPendingOnboarding ? (
@@ -473,19 +629,25 @@ export function PeopleDirectoryView() {
                           <span className="text-[12px] text-text-muted">—</span>
                         ) : (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {member.certifications.map((cert) => (
-                              <span
-                                key={cert.id}
-                                className={cn(
-                                  "inline-flex items-center rounded-[6px] px-2 py-0.5 text-[11px] font-semibold",
-                                  cert.status === "expiring"
-                                    ? "bg-warning-surface text-warning"
-                                    : "bg-gray-100 text-text-secondary",
-                                )}
-                              >
-                                {cert.label}
-                              </span>
-                            ))}
+                            {member.certifications.map((cert) => {
+                              const expDate =
+                                cert.status === "expiring" || cert.status === "expired"
+                                  ? formatShortDate(cert.expiresAt)
+                                  : null;
+                              return (
+                                <span
+                                  key={cert.id}
+                                  className={cn(
+                                    "inline-flex items-center rounded-[6px] px-2 py-0.5 text-[11px] font-semibold",
+                                    cert.status === "expiring" || cert.status === "expired"
+                                      ? "bg-warning-surface text-warning"
+                                      : "bg-gray-100 text-text-secondary",
+                                  )}
+                                >
+                                  {expDate ? `${cert.label} · exp ${expDate}` : cert.label}
+                                </span>
+                              );
+                            })}
                           </div>
                         )}
                       </td>
@@ -509,13 +671,27 @@ export function PeopleDirectoryView() {
                           <BruviIcon name="more-vertical" size="inline" />
                         </button>
                         {openMenuId === member.id && (
-                          <div className="absolute right-4 top-11 z-20 w-44 rounded-[12px] border border-border bg-white shadow-floating py-1.5 text-[13px]">
+                          <div className="absolute right-4 top-11 z-20 w-48 rounded-[12px] border border-border bg-white shadow-floating py-1.5 text-[13px]">
                             <Link
-                              href={`/staff/${member.id}`}
+                              href={rowHref}
                               className="block px-3.5 py-2 font-semibold text-text hover:bg-background-subtle"
                             >
-                              View profile
+                              {member.status === "ACCEPTED" && member.hireId
+                                ? "Complete onboarding"
+                                : "View profile"}
                             </Link>
+                            {!member.isPendingOnboarding && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setCertModalMember(member);
+                                }}
+                                className="w-full text-left px-3.5 py-2 font-medium text-text-secondary hover:bg-background-subtle cursor-pointer"
+                              >
+                                Add certification
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -595,6 +771,151 @@ export function PeopleDirectoryView() {
         </div>
       </Card>
 
+      <InviteStaffDrawer
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        onInvited={({ fullName }) => {
+          setInviteOpen(false);
+          showToast(`Invite sent to ${fullName}`);
+          void loadDirectory();
+        }}
+      />
+
+      {certModalMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-[#0F2340]/35"
+            onClick={() => setCertModalMember(null)}
+            aria-hidden="true"
+          />
+          <form
+            onSubmit={handleAddCertification}
+            className="relative z-10 w-full max-w-[400px] rounded-[16px] border border-border bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div>
+              <h3 className="font-display text-[17px] font-extrabold text-text">
+                Add certification
+              </h3>
+              <p className="text-[12px] text-text-muted mt-0.5">
+                Assign a certification for {certModalMember.name}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="cert-title-select"
+                className="block text-[12px] font-bold text-text"
+              >
+                Certification
+              </label>
+              <select
+                id="cert-title-select"
+                value={certTitle}
+                onChange={(e) => setCertTitle(e.target.value)}
+                className="h-10 w-full rounded-[10px] border border-border-input bg-white px-3 text-[13px] font-medium text-text outline-none focus:border-focus"
+              >
+                {SIMPLE_CERT_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.title}>
+                    {opt.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="cert-expiry-date"
+                className="block text-[12px] font-bold text-text"
+              >
+                Expiry date (optional)
+              </label>
+              <input
+                id="cert-expiry-date"
+                type="date"
+                value={certExpiresAt}
+                onChange={(e) => setCertExpiresAt(e.target.value)}
+                className="h-10 w-full rounded-[10px] border border-border-input bg-white px-3 text-[13px] text-text outline-none focus:border-focus"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="workspace"
+                size="compact"
+                onClick={() => setCertModalMember(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="default"
+                size="compact"
+                disabled={savingCert}
+              >
+                {savingCert ? "Saving…" : "Save certification"}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
     </div>
+  );
+}
+
+/**
+ * Masked phone with an eye button. The full number is fetched only when asked for
+ * (each reveal is recorded on the server) and hidden again with the same button.
+ */
+function PhoneCell({ staffId, masked }: { staffId: string; masked: string }) {
+  const [full, setFull] = React.useState<string | null>(null);
+  const [shown, setShown] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+
+  const toggle = async (event: React.MouseEvent) => {
+    // The row opens the profile; this button only reveals.
+    event.stopPropagation();
+    if (shown) {
+      setShown(false);
+      return;
+    }
+    if (full) {
+      setShown(true);
+      return;
+    }
+    setLoading(true);
+    setFailed(false);
+    try {
+      const res = await StaffManagementApi.revealPhone(staffId);
+      setFull(res.phone);
+      setShown(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const hasNumber = masked !== "—";
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={cn(failed && "text-error")}>
+        {failed ? "Couldn’t load" : shown && full ? full : masked}
+      </span>
+      {hasNumber && (
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={loading}
+          aria-label={shown ? "Hide phone number" : "Show phone number"}
+          aria-pressed={shown}
+          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-text-muted hover:bg-background-subtle hover:text-text disabled:cursor-wait disabled:opacity-60"
+        >
+          <BruviIcon name={shown ? "eye-off" : "eye"} size={14} />
+        </button>
+      )}
+    </span>
   );
 }

@@ -32,9 +32,7 @@ export function LoyaltyHeader() {
   ];
 
   const handleExportReport = () => {
-    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
-    window.open(`${baseUrl}/v1/admin/loyalty/export.csv?token=${token || ""}`, "_blank");
+    window.open("/api/proxy/admin/loyalty/export.csv", "_blank");
   };
 
   const isCreatingOrEditingReward = activeTab === "rewards" && isCreateRewardOpen;

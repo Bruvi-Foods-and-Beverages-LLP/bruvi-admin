@@ -25,8 +25,15 @@ export function KpiMetricCards({ kpi }: KpiMetricCardsProps) {
 
         <div className="flex flex-col gap-1">
           <div className="inline-flex items-center">
-            <span className="px-2 py-0.5 rounded-[10px] bg-[#163829] text-[#7fd3a2] font-sans font-bold text-[12px] leading-[16px]">
-              ▲ {kpi.netSales.changePercent}% {kpi.netSales.changeLabel}
+            <span
+              className={`px-2 py-0.5 rounded-[10px] font-sans font-bold text-[12px] leading-[16px] ${
+                kpi.netSales.changePercent < 0
+                  ? "bg-[#3d1f24] text-[#f59f99]"
+                  : "bg-[#163829] text-[#7fd3a2]"
+              }`}
+            >
+              {kpi.netSales.changePercent < 0 ? "▼" : "▲"}{" "}
+              {Math.abs(kpi.netSales.changePercent)}% {kpi.netSales.changeLabel}
             </span>
           </div>
           <span className="font-sans font-medium text-[12px] leading-[16px] text-[#9fb6d6]">
@@ -47,11 +54,18 @@ export function KpiMetricCards({ kpi }: KpiMetricCardsProps) {
         </div>
         <div
           className={`font-sans font-bold text-[12px] leading-[16px] ${
-            kpi.orders.value > 0 ? "text-[#1f7a4d]" : "text-[#3f4b5e]"
+            kpi.orders.value > 0
+              ? kpi.orders.changePercent < 0
+                ? "text-[#c0352b]"
+                : "text-[#1f7a4d]"
+              : "text-[#3f4b5e]"
           }`}
         >
           {kpi.orders.value > 0 ? (
-            <>▲ {kpi.orders.changePercent}% · {kpi.orders.liveNow} live now</>
+            <>
+              {kpi.orders.changePercent < 0 ? "▼" : "▲"}{" "}
+              {Math.abs(kpi.orders.changePercent)}% · {kpi.orders.liveNow} live now
+            </>
           ) : (
             <>0 orders · 0 live now</>
           )}
@@ -70,11 +84,18 @@ export function KpiMetricCards({ kpi }: KpiMetricCardsProps) {
         </div>
         <div
           className={`font-sans font-bold text-[12px] leading-[16px] ${
-            kpi.avgOrderValue.valuePaise > 0 ? "text-[#1f7a4d]" : "text-[#3f4b5e]"
+            kpi.avgOrderValue.valuePaise > 0
+              ? kpi.avgOrderValue.changePercent < 0
+                ? "text-[#c0352b]"
+                : "text-[#1f7a4d]"
+              : "text-[#3f4b5e]"
           }`}
         >
           {kpi.avgOrderValue.valuePaise > 0 ? (
-            <>▲ {kpi.avgOrderValue.changePercent.toFixed(1)}%</>
+            <>
+              {kpi.avgOrderValue.changePercent < 0 ? "▼" : "▲"}{" "}
+              {Math.abs(kpi.avgOrderValue.changePercent).toFixed(1)}%
+            </>
           ) : (
             <>0.0%</>
           )}
@@ -108,11 +129,18 @@ export function KpiMetricCards({ kpi }: KpiMetricCardsProps) {
         </div>
         <div
           className={`font-sans font-bold text-[12px] leading-[16px] ${
-            kpi.avgMakeTime.formatted !== "--" ? "text-[#9a5b00]" : "text-[#3f4b5e]"
+            kpi.avgMakeTime.formatted !== "--"
+              ? kpi.avgMakeTime.isOverTarget
+                ? "text-[#9a5b00]"
+                : "text-[#1f7a4d]"
+              : "text-[#3f4b5e]"
           }`}
         >
           {kpi.avgMakeTime.formatted !== "--" ? (
-            <>▲ {kpi.avgMakeTime.diffFormatted} · target {kpi.avgMakeTime.targetFormatted}</>
+            <>
+              {kpi.avgMakeTime.isOverTarget ? "▲" : "▼"}{" "}
+              {kpi.avgMakeTime.diffFormatted} · target {kpi.avgMakeTime.targetFormatted}
+            </>
           ) : (
             <>Target: {kpi.avgMakeTime.targetFormatted}</>
           )}

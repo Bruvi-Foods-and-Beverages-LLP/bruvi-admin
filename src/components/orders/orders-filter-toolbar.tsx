@@ -3,15 +3,66 @@
 import * as React from "react";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setFilters, clearFilters, fetchOrders } from "@/store/slices/orders-slice";
+import { fetchStores } from "@/store/slices/stores-slice";
 import { Search, ChevronDown, Calendar, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { ORDER_STATUS_STYLE } from "./order-status-badge";
+
+const CHANNEL_OPTIONS = ["All", "App", "Kiosk", "QR dine-in", "POS"] as const;
+
+const STATUS_OPTIONS = [
+  "All",
+  "New",
+  "Accepted",
+  "Preparing",
+  "Ready",
+  "Out for delivery",
+  "Delayed",
+  "Completed",
+  "Cancelled",
+  "Part refund",
+  "Refunded",
+] as const;
+
+const DATE_PRESETS = ["All", "Today", "Yesterday", "Last 7 days", "Last 30 days"] as const;
+
+function formatDateLabel(dateFilter?: string): string {
+  if (!dateFilter || dateFilter === "All") return "All time";
+  if (dateFilter === "Today") {
+    const label = new Date().toLocaleDateString("en-IN", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+    return `Today · ${label}`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateFilter)) {
+    const [y, m, d] = dateFilter.split("-").map(Number);
+    const parsed = new Date(y, m - 1, d);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    }
+  }
+  return dateFilter;
+}
 
 export function OrdersFilterToolbar() {
   const dispatch = useAppDispatch();
   const { filters } = useAppSelector((state) => state.orders);
+  const { stores } = useAppSelector((state) => state.stores);
 
   const [searchInput, setSearchInput] = React.useState(filters.search || "");
   const [activeDropdown, setActiveDropdown] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (stores.length === 0) {
+      dispatch(fetchStores());
+    }
+  }, [dispatch, stores.length]);
 
   // Debounced search
   React.useEffect(() => {
@@ -38,12 +89,12 @@ export function OrdersFilterToolbar() {
   const handleClear = () => {
     setSearchInput("");
     dispatch(clearFilters());
-    dispatch(fetchOrders({ search: "", store: "All 12", channel: "All", status: "All" }));
+    dispatch(fetchOrders({ search: "", store: "All", channel: "All", status: "All", date: "All" }));
   };
 
-  const handleSelectStore = (store: string) => {
-    dispatch(setFilters({ store }));
-    dispatch(fetchOrders({ store }));
+  const handleSelectStore = (storeId: string) => {
+    dispatch(setFilters({ store: storeId }));
+    dispatch(fetchOrders({ store: storeId }));
     setActiveDropdown(null);
   };
 
@@ -59,15 +110,30 @@ export function OrdersFilterToolbar() {
     setActiveDropdown(null);
   };
 
+  const handleSelectDate = (date: string) => {
+    dispatch(setFilters({ date }));
+    dispatch(fetchOrders({ date }));
+    setActiveDropdown(null);
+  };
+
+  const selectedStoreLabel = React.useMemo(() => {
+    if (!filters.store || filters.store === "All" || filters.store === "All 12") {
+      return stores.length > 0 ? `All (${stores.length})` : "All";
+    }
+    const found = stores.find((s) => s.id === filters.store);
+    return found ? found.name : "Store";
+  }, [filters.store, stores]);
+
   const hasActiveFilters =
     Boolean(searchInput) ||
-    filters.store !== "All 12" ||
-    filters.channel !== "All" ||
-    filters.status !== "All";
+    (Boolean(filters.store) && filters.store !== "All" && filters.store !== "All 12") ||
+    (Boolean(filters.channel) && filters.channel !== "All") ||
+    (Boolean(filters.status) && filters.status !== "All") ||
+    (Boolean(filters.date) && filters.date !== "All");
 
   return (
     <div className="w-full min-h-[56px] px-5 py-2.5 flex flex-wrap items-center gap-2 border-b border-[#dce2ea] bg-white">
-      {/* 1. Search Input (Figma 225:101155) */}
+      {/* 1. Search Input */}
       <div className="relative flex-1 min-w-[260px] max-w-[485px] h-9">
         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
           <Search className="h-4 w-4 text-[#7f8ca0]" />
@@ -90,45 +156,70 @@ export function OrdersFilterToolbar() {
         )}
       </div>
 
-      {/* 2. Store Filter Dropdown (Figma 225:101163) */}
+      {/* 2. Store Filter Dropdown (Real Stores) */}
       <div className="relative filter-dropdown-container">
         <button
           type="button"
           onClick={() => setActiveDropdown(activeDropdown === "store" ? null : "store")}
-          className="h-9 px-3 rounded-[12px] bg-white border border-[#7f8ca0] text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          className={cn(
+            "h-9 px-3 rounded-[12px] bg-white border text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+            filters.store && filters.store !== "All" && filters.store !== "All 12"
+              ? "border-[#1c3a66] bg-[#f5f9ff] font-semibold"
+              : "border-[#7f8ca0]"
+          )}
         >
-          <span>Store: {filters.store || "All 12"}</span>
+          <span>Store: {selectedStoreLabel}</span>
           <ChevronDown className="h-4 w-4 text-[#3f4b5e]" />
         </button>
 
         {activeDropdown === "store" && (
-          <div className="absolute left-0 mt-1 w-48 rounded-[12px] bg-white border border-[#dce2ea] shadow-floating py-1.5 z-30">
-            {["All 12", "Indiranagar", "Bandra", "Cyber Hub", "Koramangala"].map((s) => (
+          <div className="absolute left-0 mt-1 w-60 max-h-72 overflow-y-auto rounded-[12px] bg-white border border-[#dce2ea] shadow-floating py-1.5 z-30">
+            <button
+              type="button"
+              onClick={() => handleSelectStore("All")}
+              className={cn(
+                "w-full px-3.5 py-1.5 text-left text-body-s transition-colors flex items-center justify-between cursor-pointer",
+                !filters.store || filters.store === "All" || filters.store === "All 12"
+                  ? "bg-[#e8f5fd] text-[#1c3a66] font-bold"
+                  : "text-[#0f2340] hover:bg-[#f5f7fa]"
+              )}
+            >
+              <span>{stores.length > 0 ? `All stores (${stores.length})` : "All stores"}</span>
+              {(!filters.store || filters.store === "All" || filters.store === "All 12") && (
+                <span className="text-[#1c3a66] text-xs">✓</span>
+              )}
+            </button>
+            {stores.map((s) => (
               <button
-                key={s}
+                key={s.id}
                 type="button"
-                onClick={() => handleSelectStore(s)}
+                onClick={() => handleSelectStore(s.id)}
                 className={cn(
-                  "w-full px-3.5 py-1.5 text-left text-body-s transition-colors flex items-center justify-between cursor-pointer",
-                  filters.store === s
+                  "w-full px-3.5 py-1.5 text-left text-body-s transition-colors flex items-center justify-between gap-2 cursor-pointer",
+                  filters.store === s.id
                     ? "bg-[#e8f5fd] text-[#1c3a66] font-bold"
                     : "text-[#0f2340] hover:bg-[#f5f7fa]"
                 )}
               >
-                <span>{s}</span>
-                {filters.store === s && <span className="text-[#1c3a66] text-xs">✓</span>}
+                <span className="truncate">{s.name}</span>
+                {filters.store === s.id && <span className="text-[#1c3a66] text-xs shrink-0">✓</span>}
               </button>
             ))}
           </div>
         )}
       </div>
 
-      {/* 3. Channel Filter Dropdown (Figma 225:101169) */}
+      {/* 3. Channel Filter Dropdown */}
       <div className="relative filter-dropdown-container">
         <button
           type="button"
           onClick={() => setActiveDropdown(activeDropdown === "channel" ? null : "channel")}
-          className="h-9 px-3 rounded-[12px] bg-white border border-[#7f8ca0] text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          className={cn(
+            "h-9 px-3 rounded-[12px] bg-white border text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+            filters.channel && filters.channel !== "All"
+              ? "border-[#1c3a66] bg-[#f5f9ff] font-semibold"
+              : "border-[#7f8ca0]"
+          )}
         >
           <span>Channel: {filters.channel || "All"}</span>
           <ChevronDown className="h-4 w-4 text-[#3f4b5e]" />
@@ -136,7 +227,7 @@ export function OrdersFilterToolbar() {
 
         {activeDropdown === "channel" && (
           <div className="absolute left-0 mt-1 w-44 rounded-[12px] bg-white border border-[#dce2ea] shadow-floating py-1.5 z-30">
-            {["All", "Counter", "Kiosk K1", "App", "QR dine-in"].map((ch) => (
+            {CHANNEL_OPTIONS.map((ch) => (
               <button
                 key={ch}
                 type="button"
@@ -156,21 +247,30 @@ export function OrdersFilterToolbar() {
         )}
       </div>
 
-      {/* 4. Status Filter Dropdown (Figma 225:101173) */}
+      {/* 4. Status Filter Dropdown (Color Coded) */}
       <div className="relative filter-dropdown-container">
         <button
           type="button"
           onClick={() => setActiveDropdown(activeDropdown === "status" ? null : "status")}
-          className="h-9 px-3 rounded-[12px] bg-white border border-[#7f8ca0] text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          className={cn(
+            "h-9 px-3 rounded-[12px] bg-white border text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+            filters.status && filters.status !== "All"
+              ? "border-[#1c3a66] bg-[#f5f9ff] font-semibold"
+              : "border-[#7f8ca0]"
+          )}
         >
+          {filters.status && filters.status !== "All" && ORDER_STATUS_STYLE[filters.status] && (
+            <span className={cn("h-2 w-2 rounded-full shrink-0", ORDER_STATUS_STYLE[filters.status].dot)} />
+          )}
           <span>Status: {filters.status || "All"}</span>
           <ChevronDown className="h-4 w-4 text-[#3f4b5e]" />
         </button>
 
         {activeDropdown === "status" && (
-          <div className="absolute left-0 mt-1 w-44 rounded-[12px] bg-white border border-[#dce2ea] shadow-floating py-1.5 z-30">
-            {["All", "New", "Accepted", "Preparing", "Ready", "Delayed", "Completed", "Cancelled", "Part refund"].map(
-              (st) => (
+          <div className="absolute left-0 mt-1 w-48 max-h-72 overflow-y-auto rounded-[12px] bg-white border border-[#dce2ea] shadow-floating py-1.5 z-30">
+            {STATUS_OPTIONS.map((st) => {
+              const dotClass = ORDER_STATUS_STYLE[st]?.dot;
+              return (
                 <button
                   key={st}
                   type="button"
@@ -182,27 +282,74 @@ export function OrdersFilterToolbar() {
                       : "text-[#0f2340] hover:bg-[#f5f7fa]"
                   )}
                 >
-                  <span>{st}</span>
+                  <span className="flex items-center gap-2">
+                    {dotClass && <span className={cn("h-2 w-2 rounded-full shrink-0", dotClass)} />}
+                    <span>{st}</span>
+                  </span>
                   {filters.status === st && <span className="text-[#1c3a66] text-xs">✓</span>}
                 </button>
-              )
-            )}
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* 5. Date Filter (Figma 225:101177) */}
-      <div className="relative">
+      {/* 5. Date Filter Dropdown */}
+      <div className="relative filter-dropdown-container">
         <button
           type="button"
-          className="h-9 px-3 rounded-[12px] bg-white border border-[#7f8ca0] text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
+          onClick={() => setActiveDropdown(activeDropdown === "date" ? null : "date")}
+          className={cn(
+            "h-9 px-3 rounded-[12px] bg-white border text-body-s text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap",
+            filters.date && filters.date !== "All"
+              ? "border-[#1c3a66] bg-[#f5f9ff] font-semibold"
+              : "border-[#7f8ca0]"
+          )}
         >
           <Calendar className="h-4 w-4 text-[#3f4b5e]" />
-          <span>{filters.date || "Today · Fri 2 Oct"}</span>
+          <span>{formatDateLabel(filters.date)}</span>
+          <ChevronDown className="h-4 w-4 text-[#3f4b5e]" />
         </button>
+
+        {activeDropdown === "date" && (
+          <div className="absolute right-0 sm:left-0 sm:right-auto mt-1 w-56 rounded-[12px] bg-white border border-[#dce2ea] shadow-floating py-1.5 z-30">
+            {DATE_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => handleSelectDate(preset)}
+                className={cn(
+                  "w-full px-3.5 py-1.5 text-left text-body-s transition-colors flex items-center justify-between cursor-pointer",
+                  (filters.date || "All") === preset
+                    ? "bg-[#e8f5fd] text-[#1c3a66] font-bold"
+                    : "text-[#0f2340] hover:bg-[#f5f7fa]"
+                )}
+              >
+                <span>{preset === "All" ? "All time" : preset}</span>
+                {(filters.date || "All") === preset && (
+                  <span className="text-[#1c3a66] text-xs">✓</span>
+                )}
+              </button>
+            ))}
+            <div className="mt-1.5 pt-1.5 px-3.5 pb-1 border-t border-[#dce2ea]">
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#55647a] mb-1">
+                Specific date
+              </label>
+              <input
+                type="date"
+                value={/^\d{4}-\d{2}-\d{2}$/.test(filters.date || "") ? filters.date : ""}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => {
+                  if (e.target.value) handleSelectDate(e.target.value);
+                }}
+                className="w-full h-8 px-2 rounded-[8px] border border-[#bcc6d3] text-body-s text-[#0f2340] focus:outline-none focus:border-[#2f5690]"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 6. Clear Button (Figma 225:101181) */}
+      {/* 6. Clear Button */}
       {hasActiveFilters && (
         <button
           type="button"
@@ -215,4 +362,3 @@ export function OrdersFilterToolbar() {
     </div>
   );
 }
-

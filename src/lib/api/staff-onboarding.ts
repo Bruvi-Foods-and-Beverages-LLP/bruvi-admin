@@ -340,7 +340,30 @@ export const StaffOnboardingApi = {
     return apiClient.post<
       | { next: "AWAITING_APPROVAL"; approver: { userId: string | null; name: string | null } }
       | { next: "SENT"; userId: string; employeeCode: string; inviteId: string; firstWeekShifts: number; rehire: boolean }
+      | { next: "ACTIVATED"; hireId: string; userId: string | null }
     >(`${BASE}/hires/${encodeURIComponent(id)}/submit`, undefined, { headers: { "If-Match": `"${version}"` } });
+  },
+
+  quickInvite(payload: {
+    fullName: string;
+    phone: string;
+    roleId: string;
+    outletId: string;
+    firstDay?: string;
+    payType?: PayType;
+    payPaise: number;
+    appKeys: AppKey[];
+    beforeShift?: string[];
+  }) {
+    return apiClient.post<{
+      next: "SENT";
+      hireId: string;
+      userId: string;
+      employeeCode: string;
+      inviteId: string;
+      firstWeekShifts: number;
+      rehire: boolean;
+    }>(`${BASE}/hires/quick-invite`, payload);
   },
 
   approveHire(id: string) {

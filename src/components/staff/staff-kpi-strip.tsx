@@ -13,6 +13,7 @@ export interface StaffKpiStripProps {
   expiringCertsDetail: string;
   onLeaveCount: number;
   invitedCount: number;
+  acceptedCount?: number;
 }
 
 export function StaffKpiStrip({
@@ -25,6 +26,7 @@ export function StaffKpiStrip({
   expiringCertsDetail,
   onLeaveCount,
   invitedCount,
+  acceptedCount = 0,
 }: StaffKpiStripProps) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -81,7 +83,9 @@ export function StaffKpiStrip({
           {onLeaveCount} · {invitedCount}
         </span>
         <span className="font-sans text-[12px] leading-4 text-text-muted truncate">
-          {invitedCount} invites awaiting sign-up
+          {acceptedCount > 0
+            ? `${invitedCount} awaiting sign-up · ${acceptedCount} accepted`
+            : `${invitedCount} invites awaiting sign-up`}
         </span>
       </Card>
     </div>

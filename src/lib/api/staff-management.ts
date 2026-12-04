@@ -25,7 +25,23 @@ export interface StaffProfile {
     lastDay?: string;
   };
   phoneMasked: string | null;
+  /** The whole number, e.g. "+91 98204 11214". */
+  phone: string | null;
   joinedAt: string;
+  pinSet?: boolean;
+  pinSetAt?: string | null;
+  onboardingCompletedAt?: string | null;
+  /** Their staff app sign-in: the bound phone and when the app was last opened. */
+  staffApp?:
+    | { signedIn: false }
+    | {
+        signedIn: true;
+        platform: "ios" | "android" | "other";
+        model: string | null;
+        appVersion: string | null;
+        signedInAt: string;
+        lastSeenAt: string;
+      };
   today: {
     date: string;
     shift: {
@@ -47,7 +63,7 @@ export interface StaffProfile {
   };
   access: Array<{ appKey: AppKey; scopeLabel: string; isGranted: boolean }>;
   certifications: Array<{ id: string; title: string; issuedAt: string | null; expiresAt: string | null; status: string }>;
-  documents: Array<{ id: string; title: string; fileCount: number; verifiedBy: string | null; verifiedAt: string | null }>;
+  documents: StaffDocument[];
   notes: Array<{ id: string; authorName: string; authorRole: string; body: string; createdAt: string }>;
   schedule: Array<{
     date: string;
@@ -80,13 +96,73 @@ export interface OffboardPreview {
   reasons: Array<{ code: OffboardReason; label: string }>;
 }
 
+export type StationKind = "Bar" | "Counter" | "Kitchen";
+export type ShiftStatus = "DRAFT" | "PUBLISHED" | "OPEN" | "LEAVE" | "CANCELLED";
+
 export interface RotaCellShift {
   id: string;
   start: string;
   end: string;
   label: string;
   station: StationCode | null;
-  status: string;
+  status: ShiftStatus;
+  /** What the shift editor opens with. */
+  userId: string | null;
+  date: string | null;
+  breakMinutes: number | null;
+  stationKind: StationKind;
+  roleLabel: string | null;
+  note: string | null;
+  templateId: string | null;
+  published: boolean;
+  changedAfterPublish: boolean;
+  /** For started, published shifts: did the person clock in on time. */
+  attendance?: "on_time" | "late" | "not_in" | "no_show" | null;
+}
+
+/** The shift editor's form, as the server takes it. `userId: null` = an open shift. */
+export interface ShiftForm {
+  userId: string | null;
+  date: string;
+  start: string;
+  end: string;
+  breakMinutes: number;
+  station: StationKind;
+  roleLabel: string;
+  note?: string | null;
+  templateId?: string | null;
+  confirm?: boolean;
+}
+
+export interface ShiftRuleProblem {
+  code: string;
+  message: string;
+}
+
+export interface ShiftCheck {
+  blocks: ShiftRuleProblem[];
+  warnings: ShiftRuleProblem[];
+  hours: number;
+  weekHours: number;
+}
+
+export interface ShiftTemplate {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+  breakMinutes: number;
+  station: StationKind;
+  roleLabel: string;
+  sortOrder: number;
+}
+
+export type ShiftTemplateForm = Omit<ShiftTemplate, "id" | "sortOrder"> & { sortOrder?: number };
+
+export interface CoverageTarget {
+  weekday: number;
+  hour: number;
+  needed: number;
 }
 
 export interface RotaCell {
@@ -116,6 +192,8 @@ export interface OpenShift {
   uncovered: boolean;
   severity: "urgent" | "warning" | "normal";
   offersSent: number;
+  /** Staff who asked for this shift in the app, waiting for a manager. */
+  claims?: Array<{ id: string; userId: string; name: string; at: string }>;
 }
 
 export interface SwapRequest {
@@ -134,6 +212,8 @@ export interface RotaWeek {
   week: { start: string; end: string; today: string; days: string[] };
   summary: { staffCount: number; onShiftNow: number; scheduledHours: number; draftShifts: number; openShifts: number };
   rows: RotaRow[];
+  /** Shifts with nobody on them yet, by day. */
+  openRow: Array<{ date: string; shifts: RotaCellShift[] }>;
   coverage: {
     date: string;
     hasTargets: boolean;
@@ -198,11 +278,64 @@ export interface TimesheetPeriod {
   rows: TimesheetRow[];
 }
 
+export type StaffDocType = "id_proof" | "pan" | "uan" | "bank";
+
+/** One staff document. The full number is never in here: reveal it per document (audited). */
+export interface StaffDocument {
+  id: string;
+  docType: StaffDocType | "offer_letter" | null;
+  title: string;
+  fileCount: number;
+  /** A photo or PDF was added; open it with StaffManagementApi.documentFile. */
+  hasFile?: boolean;
+  fileMimeType?: string | null;
+  submittedAt?: string | null;
+  maskedValue: string | null;
+  /** pending · waiting (submitted for HR) · skipped · verified · rejected */
+  status: "pending" | "waiting" | "skipped" | "verified" | "rejected";
+  idType: "aadhaar" | "passport" | "driving_licence" | null;
+  hasNumber: boolean;
+  rejectReason: string | null;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  updatedAt: string | null;
+}
+
 const ADMIN = "/v1/admin";
 
 export const StaffManagementApi = {
   getProfile(userId: string) {
     return apiClient.get<StaffProfile>(`${ADMIN}/staff/${encodeURIComponent(userId)}/profile`);
+  },
+  /** The full ID, PAN, UAN or bank number. Role-checked per document type; recorded. */
+  revealDocument(userId: string, docType: StaffDocType) {
+    return apiClient.get<{ docType: StaffDocType; value: string; details: Record<string, string>; hasFile: boolean }>(
+      `${ADMIN}/staff/${encodeURIComponent(userId)}/documents/${docType}/reveal`,
+    );
+  },
+  /** The photo or PDF behind a document, never via a public link. Role-checked and recorded. */
+  documentFile(userId: string, docType: StaffDocType) {
+    return apiClient.get<Blob>(`${ADMIN}/staff/${encodeURIComponent(userId)}/documents/${docType}/file`, {
+      responseType: "blob",
+      timeoutMs: 30_000,
+    });
+  },
+  reviewDocument(userId: string, docType: StaffDocType, decision: "verified" | "rejected", reason?: string) {
+    return apiClient.post<{ docType: StaffDocType; status: string }>(
+      `${ADMIN}/staff/${encodeURIComponent(userId)}/documents/${docType}/review`,
+      reason ? { decision, reason } : { decision },
+    );
+  },
+  /** HR adds the bank account; only Finance can see it in full afterwards. */
+  setBank(userId: string, input: { accountHolder: string; accountNumber: string; ifsc: string }) {
+    return apiClient.put<{ docType: "bank"; status: string; maskedValue: string }>(
+      `${ADMIN}/staff/${encodeURIComponent(userId)}/documents/bank`,
+      input,
+    );
+  },
+  /** The full number behind the staff list's eye button. Each reveal is recorded. */
+  revealPhone(userId: string) {
+    return apiClient.get<{ phone: string | null }>(`${ADMIN}/staff/${encodeURIComponent(userId)}/phone`);
   },
   previewOffboarding(userId: string, lastDay: string) {
     return apiClient.get<OffboardPreview>(`${ADMIN}/staff/${encodeURIComponent(userId)}/offboarding/preview`, {
@@ -246,10 +379,54 @@ export const StaffManagementApi = {
       bonusPaise,
     });
   },
+  decideClaim(shiftId: string, claimId: string, decision: "APPROVED" | "DECLINED", confirm = false) {
+    return apiClient.post<{ outcome: string; status?: string }>(
+      `${ADMIN}/staff/rota/open-shifts/${encodeURIComponent(shiftId)}/claims/${encodeURIComponent(claimId)}/decision`,
+      { decision, ...(confirm ? { confirm: true } : {}) },
+    );
+  },
   decideSwap(swapId: string, decision: "APPROVED" | "DECLINED") {
     return apiClient.post<{ swapId: string; decision: string }>(`${ADMIN}/staff/rota/swaps/${encodeURIComponent(swapId)}/decision`, {
       decision,
     });
+  },
+
+  checkShift(outletId: string, form: ShiftForm, shiftId?: string) {
+    return apiClient.post<ShiftCheck>(`${ADMIN}/staff/rota/shifts/check`, { ...stripConfirm(form), outletId, shiftId });
+  },
+  createShift(outletId: string, form: ShiftForm) {
+    return apiClient.post<{ shift: RotaCellShift; warnings: ShiftRuleProblem[] }>(`${ADMIN}/staff/rota/shifts`, { ...form, outletId });
+  },
+  updateShift(shiftId: string, form: ShiftForm) {
+    return apiClient.patch<{ shift: RotaCellShift; warnings: ShiftRuleProblem[] }>(
+      `${ADMIN}/staff/rota/shifts/${encodeURIComponent(shiftId)}`,
+      form,
+    );
+  },
+  /** Deletes an unpublished shift; a published one is cancelled and needs a reason. */
+  removeShift(shiftId: string, reason?: string) {
+    return apiClient.delete<{ shiftId: string; outcome: "deleted" | "cancelled" }>(
+      `${ADMIN}/staff/rota/shifts/${encodeURIComponent(shiftId)}`,
+      { body: JSON.stringify(reason ? { reason } : {}) },
+    );
+  },
+  listShiftTemplates(outletId: string) {
+    return apiClient.get<{ templates: ShiftTemplate[] }>(`${ADMIN}/staff/rota/templates`, { params: { outletId } });
+  },
+  createShiftTemplate(outletId: string, form: ShiftTemplateForm) {
+    return apiClient.post<{ template: ShiftTemplate }>(`${ADMIN}/staff/rota/templates`, { ...form, outletId });
+  },
+  updateShiftTemplate(templateId: string, form: Partial<ShiftTemplateForm>) {
+    return apiClient.patch<{ template: ShiftTemplate }>(`${ADMIN}/staff/rota/templates/${encodeURIComponent(templateId)}`, form);
+  },
+  removeShiftTemplate(templateId: string) {
+    return apiClient.delete<{ templateId: string; removed: boolean }>(`${ADMIN}/staff/rota/templates/${encodeURIComponent(templateId)}`);
+  },
+  getCoverageTargets(outletId: string) {
+    return apiClient.get<{ targets: CoverageTarget[] }>(`${ADMIN}/staff/rota/coverage-targets`, { params: { outletId } });
+  },
+  setCoverageTargets(outletId: string, targets: CoverageTarget[]) {
+    return apiClient.put<{ saved: number }>(`${ADMIN}/staff/rota/coverage-targets`, { outletId, targets });
   },
 
   getTimesheets(periodOf?: string, outletId?: string) {
@@ -279,6 +456,22 @@ export const StaffManagementApi = {
 };
 
 /** The message the backend sent with an error, or a fallback. */
+/** The live check runs the rules as they are; confirming is only for a save. */
+function stripConfirm(form: ShiftForm): Omit<ShiftForm, "confirm"> {
+  const rest: ShiftForm = { ...form };
+  delete rest.confirm;
+  return rest;
+}
+
+/** The server's error code ("SHIFT_OVERLAP") and details, when it sent them. */
+export function errorDetail(error: unknown): { code: string | null; details: Record<string, unknown> | null } {
+  const response =
+    error && typeof error === "object" && "response" in error
+      ? (error as { response?: { code?: string; details?: Record<string, unknown> } }).response
+      : undefined;
+  return { code: response?.code ?? null, details: response?.details ?? null };
+}
+
 export function errorMessage(error: unknown, fallback: string): string {
   if (error && typeof error === "object" && "response" in error) {
     const message = (error as { response?: { message?: string | string[] } }).response?.message;

@@ -20,6 +20,7 @@ import { StoreMenuTab } from "@/components/stores/detail/menu/store-menu-tab";
 import { StoreHoursTab } from "@/components/stores/detail/hours/store-hours-tab";
 import { StoreDevicesTab } from "@/components/stores/detail/devices/store-devices-tab";
 import { StoreStaffTab } from "@/components/stores/detail/staff/store-staff-tab";
+import { StoreDeliveryTab } from "@/components/stores/detail/delivery/store-delivery-tab";
 import { StoreDetailSkeleton } from "@/components/stores/detail/store-detail-skeleton";
 import { pushStoreMenuToDevices } from "@/store/slices/store-menu-slice";
 import { saveStoreHours, setCopyModalOpen } from "@/store/slices/store-hours-slice";
@@ -217,6 +218,8 @@ export default function StoreDetailPage({ params }: PageProps) {
           ) : activeTab === "devices" ? (
             /* Figma Node 474:224709: Store Devices Tab View */
             <StoreDevicesTab store={overview.store} />
+          ) : activeTab === "delivery" ? (
+            <StoreDeliveryTab store={overview.store} />
           ) : (
             <StoreStaffTab store={overview.store} />
           )}

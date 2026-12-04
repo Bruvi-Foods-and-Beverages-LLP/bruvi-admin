@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useStaffCatalog } from "@/lib/api/staff-catalog";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
@@ -17,14 +18,6 @@ import {
 import { StaffApi, StaffRoleApiRow } from "@/lib/api/staff";
 import { StaffAppKey, StaffRole, StaffScope } from "@/types/staff";
 import { cn } from "@/lib/utils/cn";
-
-const ALL_APPS: StaffAppKey[] = [
-  "Staff app",
-  "POS",
-  "KDS",
-  "Warehouse app",
-  "HQ Admin",
-];
 
 const TONES = ["sky", "matcha", "cream", "coffee"] as const;
 
@@ -49,6 +42,9 @@ function mapRow(r: StaffRoleApiRow): StaffRole {
 }
 
 export function RolesView() {
+  // Default apps are stored by label; the choices come from the backend's app catalog.
+  const catalog = useStaffCatalog();
+  const allApps = (catalog?.apps ?? []).map((a) => a.label as StaffAppKey);
   const router = useRouter();
   const [roles, setRoles] = React.useState<StaffRole[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -314,7 +310,7 @@ export function RolesView() {
                 DEFAULT APPS
               </p>
               <div className="flex flex-wrap gap-2">
-                {ALL_APPS.filter((a) => a !== "Warehouse app").map((app) => {
+                {allApps.map((app) => {
                   const active = selectedRole.defaultApps.includes(app);
                   return (
                     <button

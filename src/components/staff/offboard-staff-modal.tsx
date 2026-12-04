@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { appLabel, useStaffCatalog } from "@/lib/api/staff-catalog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField, FormInput, FormSelect } from "@/components/ui/form-field";
@@ -13,7 +14,6 @@ import {
   type OffboardReason,
 } from "@/lib/api/staff-management";
 
-const APP_LABELS: Record<string, string> = { STAFF_APP: "Staff app", KDS: "KDS", POS: "POS", WAREHOUSE_APP: "Warehouse app", HQ_ADMIN: "HQ Admin" };
 
 interface OffboardStaffModalProps {
   isOpen: boolean;
@@ -37,6 +37,7 @@ export function OffboardStaffModal({
   today,
   onDone,
 }: OffboardStaffModalProps) {
+  const catalog = useStaffCatalog();
   const [lastDay, setLastDay] = React.useState(() => addDays(today, 14));
   const [reason, setReason] = React.useState<OffboardReason>("RESIGNED_MOVING");
   const [eligibleToRehire, setEligibleToRehire] = React.useState(true);
@@ -141,7 +142,7 @@ export function OffboardStaffModal({
             value={preview ? `${preview.futureShifts} · become open shifts` : "Checking…"}
           />
           <Row
-            label={preview?.appsRemoved.length ? preview.appsRemoved.map((a) => APP_LABELS[a] ?? a).join(", ") + ", PIN" : "Apps and PIN"}
+            label={preview?.appsRemoved.length ? preview.appsRemoved.map((a) => appLabel(catalog, a)).join(", ") + ", PIN" : "Apps and PIN"}
             value={ending ? "Removed now" : `Removed after ${dayMonth(lastDay)}`}
           />
           <Row label="Final pay" value={preview ? `With ${preview.finalPayrollMonth} payroll` : "Checking…"} />

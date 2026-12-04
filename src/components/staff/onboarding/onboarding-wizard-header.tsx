@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Check, Send } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StaffTabBar } from "@/components/staff/staff-header-and-tabs";
 import { cn } from "@/lib/utils/cn";
@@ -29,6 +29,7 @@ interface OnboardingWizardHeaderProps {
   completeSteps?: OnboardingStep[];
   primaryDisabled?: boolean;
   primaryTitle?: string;
+  isAcceptedHire?: boolean;
 }
 
 export function OnboardingWizardHeader({
@@ -43,6 +44,7 @@ export function OnboardingWizardHeader({
   completeSteps = [],
   primaryDisabled = false,
   primaryTitle,
+  isAcceptedHire = false,
 }: OnboardingWizardHeaderProps) {
   const currentMeta = STEP_META.find((s) => s.step === currentStep) ?? STEP_META[0];
   const isReviewStep = currentStep === 5;
@@ -87,7 +89,7 @@ export function OnboardingWizardHeader({
             onClick={onSaveDraft}
             className="px-4"
           >
-            Save draft
+            {isAcceptedHire ? "Save changes" : "Save draft"}
           </Button>
           <Button
             type="button"
@@ -99,10 +101,17 @@ export function OnboardingWizardHeader({
             className="gap-2 px-4"
           >
             {isReviewStep ? (
-              <>
-                <Send className="h-3.5 w-3.5" />
-                <span>{isSubmitting ? "Sending..." : currentMeta.nextLabel}</span>
-              </>
+              isAcceptedHire ? (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{isSubmitting ? "Activating..." : "Approve & activate"}</span>
+                </>
+              ) : (
+                <>
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{isSubmitting ? "Sending..." : currentMeta.nextLabel}</span>
+                </>
+              )
             ) : (
               <>
                 <span>{currentMeta.nextLabel}</span>
