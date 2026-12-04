@@ -84,7 +84,24 @@ export function StepRoleStore({ hire, options, stores, context, errors, onChange
                   ))}
                 </FormSelect>
               </FormField>
-              <FormField label="Reports to" error={errors.reportsToUserId}>
+              <FormField
+                label="Reports to"
+                required={
+                  !!role &&
+                  role.code !== "STORE_MANAGER" &&
+                  role.code !== "HQ_OPS" &&
+                  role.code !== "ADMIN"
+                }
+                hint={
+                  role &&
+                  (role.code === "STORE_MANAGER" ||
+                    role.code === "HQ_OPS" ||
+                    role.code === "ADMIN")
+                    ? "Optional for store managers."
+                    : "Important: select the store manager or lead they report to."
+                }
+                error={errors.reportsToUserId}
+              >
                 <FormSelect
                   className="h-12 px-4"
                   value={hire.reportsToUserId ?? ""}

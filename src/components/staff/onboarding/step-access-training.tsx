@@ -1,13 +1,13 @@
 "use client";
 
 import { Clock } from "lucide-react";
+import { appLabel, useStaffCatalog } from "@/lib/api/staff-catalog";
 import { FormCard } from "@/components/ui/form-card";
 import { FormField, FormSelect } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
 import type { AppKey } from "@/lib/api/staff-onboarding";
 import {
   addDays,
-  APP_LABELS,
   appliesToRole,
   formatDay,
   formatTime,
@@ -16,15 +16,8 @@ import {
   type StepProps,
 } from "./types";
 
-const APP_SUBTITLES: Record<string, string> = {
-  STAFF_APP: "Shifts, checklists, recipes, stock counts",
-  KDS: "Signs in with a 4-digit PIN they set",
-  POS: "Counter orders and payments",
-  WAREHOUSE_APP: "Receiving, transfers and counts",
-  HQ_ADMIN: "HQ admin panel",
-};
-
 export function StepAccessTraining({ hire, options, context, errors, onChange }: StepProps) {
+  const catalog = useStaffCatalog();
   const role = roleOf(options, hire.roleId);
   const allowedApps: AppKey[] = role ? Array.from(new Set<AppKey>(["STAFF_APP", ...role.defaultAppKeys])) : ["STAFF_APP"];
   const training = options.trainingModules.filter((t) => appliesToRole(t.requiredForRoleIds, hire.roleId));
@@ -40,7 +33,7 @@ export function StepAccessTraining({ hire, options, context, errors, onChange }:
   };
 
   const appTitle = (key: AppKey) =>
-    key === "KDS" && kdsStations.length ? `KDS · ${joinNames(kdsStations)}` : APP_LABELS[key] ?? key;
+    key === "KDS" && kdsStations.length ? `KDS · ${joinNames(kdsStations)}` : appLabel(catalog, key);
 
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -59,7 +52,7 @@ export function StepAccessTraining({ hire, options, context, errors, onChange }:
                     checked={hire.appKeys.includes(key)}
                     disabled={required}
                     onCheckedChange={(checked) => toggleApp(key, checked)}
-                    aria-label={APP_LABELS[key] ?? key}
+                    aria-label={appLabel(catalog, key)}
                   />
                   <div>
                     <p className="text-label-semi text-text">{appTitle(key)}</p>
@@ -68,7 +61,7 @@ export function StepAccessTraining({ hire, options, context, errors, onChange }:
                         ? "Always on: staff sign in and onboard here"
                         : blocked.has(key)
                           ? "Turns on after their training is done"
-                          : APP_SUBTITLES[key]}
+                          : catalog?.apps.find((a) => a.appKey === key)?.subtitle}
                     </p>
                   </div>
                 </div>

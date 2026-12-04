@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { useStaffEvents } from "@/hooks/use-staff-events";
+import { appLabel, useStaffCatalog } from "@/lib/api/staff-catalog";
 import Link from "next/link";
-import { AlertTriangle, Award, Check, FileText, MapPin } from "lucide-react";
-import { BruviIcon } from "@/components/icons";
+import { AlertTriangle, Award, Check, MapPin } from "lucide-react";
+import { BruviIcon, type BruviIconName } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField, FormSelect } from "@/components/ui/form-field";
@@ -11,6 +13,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { StaffAvatar } from "@/components/staff/staff-avatar";
 import { OffboardStaffModal } from "@/components/staff/offboard-staff-modal";
+import { StaffDocuments } from "@/components/staff/staff-documents";
+import { ShiftEditorDrawer } from "@/components/staff/shift-editor-drawer";
+import { StaffAccessTab } from "@/components/staff/detail/staff-access-tab";
+import { StaffPerformanceTab } from "@/components/staff/detail/staff-performance-tab";
+import { StaffScheduleTab } from "@/components/staff/detail/staff-schedule-tab";
 import { StaffApi, StaffRoleApiRow } from "@/lib/api/staff";
 import {
   clock,
@@ -21,17 +28,12 @@ import {
   initialsOf,
   StaffManagementApi,
   type AppKey,
+  type ShiftTemplate,
   type StaffProfile,
 } from "@/lib/api/staff-management";
 import { cn } from "@/lib/utils/cn";
 
 type DetailTab = "overview" | "schedule" | "performance" | "access";
-
-const APPS: Array<{ appKey: AppKey; label: string; defaultScope: string; icon: "phone" | "monitor" | "card" }> = [
-  { appKey: "STAFF_APP", label: "Staff app", defaultScope: "clock-in, rota, checklists", icon: "phone" },
-  { appKey: "KDS", label: "KDS", defaultScope: "kitchen display", icon: "monitor" },
-  { appKey: "POS", label: "POS", defaultScope: "cash drawer", icon: "card" },
-];
 
 const STATUS_BADGE: Record<StaffProfile["status"]["kind"], { label: string; tone: "success" | "warning" | "neutral" | "error" }> = {
   ON_SHIFT: { label: "On shift", tone: "success" },
@@ -63,9 +65,17 @@ function hoursLabel(minutes: number) {
 }
 
 export function StaffDetailView({ staffId }: { staffId: string }) {
+  const catalog = useStaffCatalog();
+  const apps = catalog?.apps ?? [];
   const [detail, setDetail] = React.useState<StaffProfile | null>(null);
   const [rolesList, setRolesList] = React.useState<StaffRoleApiRow[]>([]);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  // Today's shift progress moves with the clock.
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [activeTab, setActiveTab] = React.useState<DetailTab>("overview");
   const [editingAccess, setEditingAccess] = React.useState(false);
   const [busyApp, setBusyApp] = React.useState<AppKey | null>(null);
@@ -78,6 +88,9 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
   const [editRoleId, setEditRoleId] = React.useState("");
   const [editStatus, setEditStatus] = React.useState<"ACTIVE" | "ON_LEAVE">("ACTIVE");
   const [toastMsg, setToastMsg] = React.useState<{ text: string; error?: boolean } | null>(null);
+  /** Their home store's rota, when this admin may change it: enables "Add shift". */
+  const [rotaAccess, setRotaAccess] = React.useState<{ storeId: string; templates: ShiftTemplate[] } | null>(null);
+  const [addingShift, setAddingShift] = React.useState(false);
 
   const showToast = (text: string, error = false) => {
     setToastMsg({ text, error });
@@ -100,9 +113,40 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
     }
   }, [staffId]);
 
+  // Live: the staff app (clock-in, break, documents, sign-in) and other admins change this
+  // person. Only the shown profile refreshes, so an edit in progress is never overwritten.
+  useStaffEvents(
+    React.useCallback(() => {
+      StaffManagementApi.getProfile(staffId)
+        .then(setDetail)
+        .catch(() => {
+          // keep what is shown; the next change or focus tries again
+        });
+    }, [staffId]),
+    staffId,
+  );
+
   React.useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
+
+  const homeStoreId = detail?.homeStore?.id ?? null;
+  React.useEffect(() => {
+    if (!homeStoreId) return;
+    let cancelled = false;
+    StaffManagementApi.listRotaStores()
+      .then(async ({ stores }) => {
+        if (!stores.some((s) => s.id === homeStoreId && s.canEdit)) return;
+        const { templates } = await StaffManagementApi.listShiftTemplates(homeStoreId).catch(() => ({ templates: [] as ShiftTemplate[] }));
+        if (!cancelled) setRotaAccess({ storeId: homeStoreId, templates });
+      })
+      .catch(() => {
+        // no "Add shift" without rota access
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [homeStoreId]);
 
   const handleToggleAccess = async (appKey: AppKey, nextVal: boolean) => {
     if (!detail) return;
@@ -117,7 +161,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
           : [...prev.access, { appKey, scopeLabel: "", isGranted: nextVal }];
         return { ...prev, access };
       });
-      showToast(`${nextVal ? "Granted" : "Removed"} ${APPS.find((a) => a.appKey === appKey)?.label ?? appKey} access`);
+      showToast(`${nextVal ? "Granted" : "Removed"} ${appLabel(catalog, appKey)} access`);
     } catch (error) {
       showToast(errorMessage(error, "Could not change access."), true);
     } finally {
@@ -243,9 +287,21 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
     const start = minutesOf(shift.start);
     let end = minutesOf(shift.end);
     if (end <= start) end += 24 * 60;
-    const now = Math.min(Math.max(nowMinutes(tz), start), end);
-    const worked = attendance ? now - start : 0;
-    return { pct: Math.round(((now - start) / (end - start)) * 100), worked, left: end - now };
+    let current = nowMinutes(tz);
+    if (current < start && end > 24 * 60) current += 24 * 60; // after midnight on a late shift
+    // A clocked-out shift stops where they clocked out.
+    const stopAt = attendance?.clockOutAt ? new Date(attendance.clockOutAt).getTime() : nowMs;
+    if (attendance?.clockOutAt) current -= Math.max(0, Math.round((nowMs - stopAt) / 60_000));
+    const now = Math.min(Math.max(current, start), end);
+    // Worked: from the real clock-in, less the break taken so far.
+    let worked = 0;
+    if (attendance) {
+      const breakStart = attendance.breakStartedAt ? new Date(attendance.breakStartedAt).getTime() : null;
+      const breakEnd = attendance.breakEndedAt ? new Date(attendance.breakEndedAt).getTime() : stopAt;
+      const onBreak = breakStart !== null ? Math.max(0, Math.min(breakEnd, stopAt) - breakStart) : 0;
+      worked = Math.max(0, Math.round((stopAt - new Date(attendance.clockInAt).getTime() - onBreak) / 60_000));
+    }
+    return { pct: Math.round(((now - start) / (end - start)) * 100), worked, left: Math.max(0, end - now) };
   })();
 
   const upcoming = detail.schedule.flatMap((d) => d.shifts.filter((s) => s.status !== "LEAVE"));
@@ -257,6 +313,92 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
   const pendingSwaps = upcoming.filter((s) => s.swap).length;
   const firstDay = detail.schedule[0]?.date;
   const lastDay = detail.schedule[detail.schedule.length - 1]?.date;
+
+  const canAddShift = Boolean(rotaAccess && rotaAccess.storeId === homeStoreId && detail.employmentStatus !== "DEACTIVATED");
+
+  const accessCard = (
+    <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-title text-text">Access</h2>
+        {!left && (
+          <button
+            type="button"
+            onClick={() => setEditingAccess((v) => !v)}
+            className="cursor-pointer text-label-semi text-primary hover:underline"
+          >
+            {editingAccess ? "Done" : "Edit"}
+          </button>
+        )}
+      </div>
+      <div className="space-y-3">
+        {apps.map((app) => {
+          const row = detail.access.find((a) => a.appKey === app.appKey);
+          const isGranted = Boolean(row?.isGranted);
+          const scope =
+            app.appKey === "STAFF_APP" && detail.staffApp
+              ? detail.staffApp.signedIn
+                ? `signed in on ${phoneName(detail.staffApp)} · ${lastSeen(detail.staffApp.lastSeenAt)}`
+                : "not signed in yet"
+              : row?.scopeLabel || app.defaultScope;
+          return (
+            <div key={app.appKey} className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <BruviIcon name={app.icon as BruviIconName} size={15} className="shrink-0 text-text-muted" />
+                <span className="truncate text-body-s text-text">
+                  {app.label} · {scope}
+                </span>
+              </div>
+              {editingAccess ? (
+                <Switch
+                  checked={isGranted}
+                  disabled={busyApp === app.appKey}
+                  onCheckedChange={(v) => void handleToggleAccess(app.appKey, v)}
+                />
+              ) : (
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center rounded-[12px] px-2.5 py-0.5 text-caption-bold",
+                    isGranted ? "bg-success-surface text-success" : "bg-error-surface text-error",
+                  )}
+                >
+                  {isGranted ? "Granted" : "No access"}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+
+  const documentsCard = (
+    <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
+      <h2 className="text-title text-text">Certifications & documents</h2>
+      <div className="space-y-3">
+        {detail.certifications.length === 0 && detail.documents.length === 0 && (
+          <p className="text-body-s text-text-secondary">No certifications or documents on file.</p>
+        )}
+        {detail.certifications.map((c) => (
+          <div key={c.id} className="flex items-start gap-2.5">
+            <Award className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
+            <div className="min-w-0">
+              <p className="text-label-semi text-text">{c.title}</p>
+              <p className="text-caption text-text-muted">
+                {[
+                  c.issuedAt ? `Passed ${dayMonth(c.issuedAt.slice(0, 10))}` : null,
+                  c.expiresAt ? `valid to ${dayMonth(c.expiresAt.slice(0, 10))}` : null,
+                  c.status !== "VALID" && c.status !== "ACTIVE" ? c.status.toLowerCase() : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "—"}
+              </p>
+            </div>
+          </div>
+        ))}
+        <StaffDocuments userId={detail.id} documents={detail.documents} onChanged={() => void loadDetail()} onToast={showToast} />
+      </div>
+    </Card>
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-10">
@@ -303,6 +445,22 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
                 />
                 {badgeText}
               </span>
+              {detail.pinSet !== undefined && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-[12px] px-2.5 py-0.5 text-caption-bold",
+                    detail.pinSet ? "bg-success-surface text-success" : "bg-warning-surface text-warning",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full",
+                      detail.pinSet ? "bg-success" : "bg-warning",
+                    )}
+                  />
+                  {detail.pinSet ? "PIN set" : "PIN not set"}
+                </span>
+              )}
               <span className="text-body-s text-text-muted tnum">
                 {[detail.roleName, detail.homeStore?.name, detail.empCode].filter(Boolean).join(" · ")}
               </span>
@@ -353,7 +511,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
           { id: "overview" as const, label: "Overview" },
           { id: "schedule" as const, label: "Schedule" },
           { id: "performance" as const, label: "Performance" },
-          { id: "access" as const, label: "Access" },
+          { id: "access" as const, label: "Access & documents" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -386,10 +544,11 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
         </div>
       )}
 
+      {activeTab === "overview" ? (
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         {/* Left Column */}
         <div className="flex min-w-0 flex-col gap-4">
-          {(activeTab === "overview" || activeTab === "performance") && (
+          {(
             <Card className="flex flex-col gap-4 rounded-[16px] p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -433,16 +592,28 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
                   <div className="relative h-3 w-full overflow-hidden rounded-[6px] bg-track">
                     <div className="h-full rounded-[6px] bg-primary" style={{ width: `${progress.pct}%` }} />
                   </div>
-                  <div className="flex items-center justify-between text-caption text-text-muted tnum">
-                    <span>{clock(shift.start)}</span>
-                    <span className="text-label-semi text-text">
+                  <div className="flex items-start justify-between gap-3 text-caption text-text-muted tnum">
+                    <span className="flex flex-col">
+                      <span className={attendance ? "text-label-semi text-text" : undefined}>
+                        {attendance ? `In ${clockAt(attendance.clockInAt, tz)}` : clock(shift.start)}
+                      </span>
+                      {attendance && <span>Shift {clock(shift.start)}</span>}
+                    </span>
+                    <span className="text-center text-label-semi text-text">
                       {attendance
-                        ? `${hoursLabel(progress.worked)} worked · ${hoursLabel(progress.left)} left`
+                        ? attendance.clockOutAt
+                          ? `${hoursLabel(progress.worked)} worked`
+                          : `${hoursLabel(progress.worked)} worked · ${hoursLabel(progress.left)} left`
                         : progress.pct >= 100
                           ? "Shift over"
                           : "Not clocked in"}
                     </span>
-                    <span>{clock(shift.end)}</span>
+                    <span className="flex flex-col items-end">
+                      <span className={attendance?.clockOutAt ? "text-label-semi text-text" : undefined}>
+                        {attendance?.clockOutAt ? `Out ${clockAt(attendance.clockOutAt, tz)}` : clock(shift.end)}
+                      </span>
+                      {attendance?.clockOutAt && <span>Shift {clock(shift.end)}</span>}
+                    </span>
                   </div>
                 </div>
               )}
@@ -459,7 +630,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
             </Card>
           )}
 
-          {(activeTab === "overview" || activeTab === "schedule") && (
+          {(
             <Card className="flex flex-col gap-4 rounded-[16px] p-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex flex-wrap items-baseline gap-2.5">
@@ -468,9 +639,19 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
                     {dayMonth(firstDay)} – {dayMonth(lastDay)} · {upcoming.length} shifts · {hoursLabel(upcomingMinutes)}
                   </span>
                 </div>
-                <Link href="/staff/shifts" className="text-label-semi text-primary hover:underline">
-                  Open rota →
-                </Link>
+                <div className="flex items-center gap-3">
+                  {canAddShift && (
+                    <Button type="button" variant="workspace" size="compact" onClick={() => setAddingShift(true)} className="px-3">
+                      Add shift
+                    </Button>
+                  )}
+                  <Link
+                    href={homeStoreId ? `/staff/shifts?store=${homeStoreId}&week=${detail.today.date}` : "/staff/shifts"}
+                    className="text-label-semi text-primary hover:underline"
+                  >
+                    Open rota →
+                  </Link>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-7">
@@ -508,7 +689,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
             </Card>
           )}
 
-          {activeTab === "overview" && (
+          {(
             <Card className="flex flex-col gap-3 rounded-[16px] p-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-title text-text">Notes</h2>
@@ -583,112 +764,33 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
               />
               <ProfileRow label="Reports to" value={detail.reportsTo?.name ?? "—"} />
               <ProfileRow label="Joined" value={joinedLabel(detail.joinedAt)} />
-              <ProfileRow label="Phone" value={detail.phoneMasked ?? "—"} />
+              <ProfileRow label="Phone" value={detail.phone ?? detail.phoneMasked ?? "—"} />
             </div>
           </Card>
 
-          {(activeTab === "overview" || activeTab === "access") && (
-            <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-title text-text">Access</h2>
-                {!left && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingAccess((v) => !v)}
-                    className="cursor-pointer text-label-semi text-primary hover:underline"
-                  >
-                    {editingAccess ? "Done" : "Edit"}
-                  </button>
-                )}
-              </div>
-              <div className="space-y-3">
-                {APPS.map((app) => {
-                  const row = detail.access.find((a) => a.appKey === app.appKey);
-                  const isGranted = Boolean(row?.isGranted);
-                  const scope = row?.scopeLabel || app.defaultScope;
-                  return (
-                    <div key={app.appKey} className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <BruviIcon name={app.icon} size={15} className="shrink-0 text-text-muted" />
-                        <span className="truncate text-body-s text-text">
-                          {app.label} · {scope}
-                        </span>
-                      </div>
-                      {editingAccess ? (
-                        <Switch
-                          checked={isGranted}
-                          disabled={busyApp === app.appKey}
-                          onCheckedChange={(v) => void handleToggleAccess(app.appKey, v)}
-                        />
-                      ) : (
-                        <span
-                          className={cn(
-                            "inline-flex shrink-0 items-center rounded-[12px] px-2.5 py-0.5 text-caption-bold",
-                            isGranted ? "bg-success-surface text-success" : "bg-error-surface text-error",
-                          )}
-                        >
-                          {isGranted ? "Granted" : "No access"}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          )}
+          {accessCard}
 
-          {(activeTab === "overview" || activeTab === "access") && (
-            <Card className="flex flex-col gap-3.5 rounded-[16px] p-5">
-              <h2 className="text-title text-text">Certifications & documents</h2>
-              <div className="space-y-3">
-                {detail.certifications.length === 0 && detail.documents.length === 0 && (
-                  <p className="text-body-s text-text-secondary">No certifications or documents on file.</p>
-                )}
-                {detail.certifications.map((c) => (
-                  <div key={c.id} className="flex items-start gap-2.5">
-                    <Award className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
-                    <div className="min-w-0">
-                      <p className="text-label-semi text-text">{c.title}</p>
-                      <p className="text-caption text-text-muted">
-                        {[
-                          c.issuedAt ? `Passed ${dayMonth(c.issuedAt.slice(0, 10))}` : null,
-                          c.expiresAt ? `valid to ${dayMonth(c.expiresAt.slice(0, 10))}` : null,
-                          c.status !== "VALID" && c.status !== "ACTIVE" ? c.status.toLowerCase() : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "—"}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-                {detail.documents.map((d) => (
-                  <div key={d.id} className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <FileText className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
-                      <div className="min-w-0">
-                        <p className="text-label-semi text-text">{d.title}</p>
-                        <p className="text-caption text-text-muted">
-                          {d.fileCount} file{d.fileCount === 1 ? "" : "s"}
-                          {d.verifiedBy ? ` · verified by ${d.verifiedBy}` : " · not verified"}
-                          {d.verifiedAt ? ` ${dayMonth(d.verifiedAt.slice(0, 10))}` : ""}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled
-                      title="Viewing documents arrives with document uploads."
-                      className="shrink-0 cursor-not-allowed text-label-semi text-text-muted"
-                    >
-                      View
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
+          {documentsCard}
         </div>
       </div>
+      ) : activeTab === "schedule" ? (
+        <StaffScheduleTab
+          staffId={detail.id}
+          homeStoreId={homeStoreId}
+          onAddShift={canAddShift ? () => setAddingShift(true) : undefined}
+        />
+      ) : activeTab === "performance" ? (
+        <StaffPerformanceTab staffId={detail.id} canManage={!left} />
+      ) : (
+        <StaffAccessTab
+          staffId={detail.id}
+          timezone={tz}
+          canManage={!left}
+          appsCard={accessCard}
+          documentsCard={documentsCard}
+          onToast={showToast}
+        />
+      )}
 
       {/* Edit Profile Modal */}
       {editOpen && (
@@ -755,6 +857,23 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
         </div>
       )}
 
+      {addingShift && rotaAccess && detail.homeStore && (
+        <ShiftEditorDrawer
+          target={{ mode: "create", userId: detail.id, date: detail.today.date }}
+          outletId={rotaAccess.storeId}
+          storeName={detail.homeStore.name}
+          people={[{ userId: detail.id, name, roleLabel: detail.roleName ?? "Barista" }]}
+          templates={rotaAccess.templates}
+          today={detail.today.date}
+          onClose={() => setAddingShift(false)}
+          onDone={(message) => {
+            setAddingShift(false);
+            showToast(message);
+            void loadDetail();
+          }}
+        />
+      )}
+
       <OffboardStaffModal
         isOpen={offboardOpen}
         onClose={() => setOffboardOpen(false)}
@@ -804,4 +923,21 @@ function joinedLabel(iso: string): string {
   const rest = months % 12;
   const tenure = years ? `${years} yr${rest ? ` ${rest} mo` : ""}` : `${rest} mo`;
   return `${month} · ${tenure}`;
+}
+
+function phoneName(app: { platform: string; model: string | null }): string {
+  if (app.model) return app.model;
+  return app.platform === "ios" ? "iPhone" : app.platform === "android" ? "Android" : "a phone";
+}
+
+/** "seen 5 min ago", "seen today 09:12", "seen 3 Dec". */
+function lastSeen(iso: string): string {
+  const at = new Date(iso);
+  const minutes = Math.round((Date.now() - at.getTime()) / 60_000);
+  if (minutes < 2) return "active now";
+  if (minutes < 60) return `seen ${minutes} min ago`;
+  const sameDay = new Date().toDateString() === at.toDateString();
+  return sameDay
+    ? `seen today ${at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}`
+    : `seen ${at.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
 }

@@ -4,7 +4,16 @@ import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 
-export type StaffSectionTab = "people" | "roles" | "permissions" | "shifts" | "timesheets";
+export type StaffSectionTab =
+  | "people"
+  | "roles"
+  | "permissions"
+  | "shifts"
+  | "timesheets"
+  | "checklists"
+  | "tasks"
+  | "announcements"
+  | "training";
 
 interface StaffModuleHeaderProps {
   overline: string;
@@ -43,6 +52,10 @@ const STAFF_TABS: Array<{ id: StaffSectionTab; label: string; href: string }> = 
   { id: "permissions", label: "Permissions", href: "/staff/permissions" },
   { id: "shifts", label: "Shifts", href: "/staff/shifts" },
   { id: "timesheets", label: "Timesheets", href: "/staff/timesheets" },
+  { id: "checklists", label: "Checklists", href: "/staff/checklists" },
+  { id: "tasks", label: "Tasks", href: "/staff/tasks" },
+  { id: "announcements", label: "Announcements", href: "/staff/announcements" },
+  { id: "training", label: "Training", href: "/staff/training" },
 ];
 
 export function StaffTabBar({ active }: { active: StaffSectionTab }) {

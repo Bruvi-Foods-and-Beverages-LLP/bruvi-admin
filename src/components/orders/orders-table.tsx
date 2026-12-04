@@ -21,7 +21,7 @@ export function OrdersTable() {
 
   const handleResetFilters = () => {
     dispatch(clearFilters());
-    dispatch(fetchOrders({ search: "", store: "All 12", channel: "All", status: "All" }));
+    dispatch(fetchOrders({ search: "", store: "All", channel: "All", status: "All", date: "All" }));
   };
 
   if (isLoading && orders.length === 0) {
@@ -30,9 +30,10 @@ export function OrdersTable() {
 
   const isFiltered = Boolean(
     filters.search ||
-    (filters.store && filters.store !== "All 12") ||
+    (filters.store && filters.store !== "All" && filters.store !== "All 12") ||
     (filters.channel && filters.channel !== "All") ||
     (filters.status && filters.status !== "All") ||
+    (filters.date && filters.date !== "All") ||
     (filters.tab && filters.tab !== "ALL")
   );
 

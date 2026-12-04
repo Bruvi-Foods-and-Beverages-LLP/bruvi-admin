@@ -6,9 +6,12 @@ export interface StaffListApiResponse {
     onShiftNow: number;
     totalStaff: number;
     openShifts: number;
+    openShiftsStores?: string;
     certificationsExpiring: number;
+    expiringCertsDetail?: string;
     onLeave: number;
     invited: number;
+    accepted?: number;
   };
   total: number;
   page: number;
@@ -21,10 +24,16 @@ export interface StaffListApiResponse {
     roleName: string;
     storeId: string | null;
     storeName: string;
-    status: "ON_SHIFT" | "OFF" | "LEAVE" | "INVITED";
+    status: "ON_SHIFT" | "OFF" | "LEAVE" | "INVITED" | "ACCEPTED";
+    hireId?: string | null;
+    invitedAt?: string | null;
+    acceptedAt?: string | null;
+    clockedInAt?: string | null;
+    isPendingOnboarding?: boolean;
     phoneMasked: string;
     certifications: Array<{
       id: string;
+      code?: string;
       label: string;
       status: "valid" | "expiring" | "expired";
       expiresAt?: string | null;
@@ -87,26 +96,6 @@ export const StaffApi = {
     return apiClient.request<StaffListApiResponse>("/v1/admin/staff", { params });
   },
 
-  async inviteStaff(payload: {
-    fullName: string;
-    phoneNumber?: string;
-    email?: string;
-    storeIdOrCode: string;
-    roleId: string;
-    pin?: string;
-  }) {
-    return apiClient.request<{
-      userId: string;
-      empCode: string;
-      fullName: string;
-      storeName: string;
-      roleName: string;
-      status: string;
-    }>("/v1/admin/staff/invite", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-  },
 
   async bulkAction(payload: {
     userIds: string[];
@@ -172,6 +161,30 @@ export const StaffApi = {
         method: "POST",
         body: JSON.stringify({ body }),
       },
+    );
+  },
+
+  async addStaffCertification(
+    id: string,
+    payload: { code?: string; title: string; issuedAt?: string; expiresAt?: string | null },
+  ) {
+    return apiClient.request<{
+      id: string;
+      code: string;
+      title: string;
+      issued_at: string | null;
+      expires_at: string | null;
+      status: string;
+    }>(`/v1/admin/staff/${encodeURIComponent(id)}/certifications`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async removeStaffCertification(id: string, certId: string) {
+    return apiClient.request<{ removed: boolean }>(
+      `/v1/admin/staff/${encodeURIComponent(id)}/certifications/${encodeURIComponent(certId)}`,
+      { method: "DELETE" },
     );
   },
 

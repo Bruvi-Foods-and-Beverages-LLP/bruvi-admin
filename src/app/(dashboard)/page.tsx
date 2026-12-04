@@ -1,20 +1,24 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { fetchDashboardFeed } from "@/store/slices/dashboard-slice";
+import { useSupportLiveStore } from "@/stores/use-support-live-store";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { KpiMetricCards } from "@/components/dashboard/kpi-metric-cards";
 import { StoresTodayTable } from "@/components/dashboard/stores-today-table";
 import { NeedsAttentionCard } from "@/components/dashboard/needs-attention-card";
 
 export default function DashboardPage() {
+  const router = useRouter();
   const dispatch = useAppDispatch();
   const { feed, isLoading, error } = useAppSelector((state) => state.dashboard);
+  const supportEventSeq = useSupportLiveStore((s) => s.eventSeq);
 
   useEffect(() => {
     dispatch(fetchDashboardFeed());
-  }, [dispatch]);
+  }, [dispatch, supportEventSeq]);
 
   const handleExport = () => {
     if (!feed) return;
@@ -30,7 +34,7 @@ export default function DashboardPage() {
   };
 
   const handleOpenReport = () => {
-    alert("Daily Operations Report is generated.");
+    router.push("/analytics");
   };
 
   if (isLoading && !feed) {
@@ -58,9 +62,9 @@ export default function DashboardPage() {
         </div>
 
         {/* Bottom Section Skeleton */}
-        <div className="flex flex-col lg:flex-row gap-4">
-          <div className="h-[522px] flex-1 bg-[#f8fafc] border border-[#dce2ea] rounded-[16px]" />
-          <div className="h-[522px] w-full lg:w-[400px] bg-[#f8fafc] border border-[#dce2ea] rounded-[16px]" />
+        <div className="flex flex-col lg:flex-row gap-4 items-start">
+          <div className="h-[320px] flex-1 w-full bg-[#f8fafc] border border-[#dce2ea] rounded-[16px]" />
+          <div className="h-[320px] w-full lg:w-[400px] bg-[#f8fafc] border border-[#dce2ea] rounded-[16px]" />
         </div>
       </div>
     );

@@ -1,15 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { useStaffCatalog } from "@/lib/api/staff-catalog";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { clock, dayMonth, type SwapRequest } from "@/lib/api/staff-management";
 import { cn } from "@/lib/utils/cn";
 
-/** Weekly hours above this are shown as a warning. */
-const WEEKLY_HOURS_LIMIT = 48;
-/** Rest between shifts below this is shown as a warning. */
-const MIN_REST_HOURS = 11;
 
 interface ApproveSwapModalProps {
   swap: SwapRequest | null;
@@ -20,17 +17,20 @@ interface ApproveSwapModalProps {
 }
 
 export function ApproveSwapModal({ swap, storeName, busy = false, onClose, onDecision }: ApproveSwapModalProps) {
+  // The scheduling rules come from the backend; no warning until they have loaded.
+  const policy = useStaffCatalog()?.policy ?? null;
   if (!swap) return null;
 
   const fromName = swap.from?.name ?? "Unknown";
-  const toName = swap.to?.name ?? "Unknown";
+  // A request from the staff app names nobody: approving it opens the shift to everyone.
+  const toName = swap.to?.name ?? "Open shift";
   const fromFirst = fromName.replace(/\.$/, "").split(/\s+/)[0] || fromName;
   const toFirst = toName.replace(/\.$/, "").split(/\s+/)[0] || toName;
   const shift = swap.shift;
   const shiftText = shift ? `${dayMonth(shift.date).split(" ")[0]} ${clock(shift.start)} – ${clock(shift.end)}` : "—";
   const { checks } = swap;
-  const overHours = checks.toHoursAfter > WEEKLY_HOURS_LIMIT;
-  const shortRest = checks.restHours !== null && checks.restHours < MIN_REST_HOURS;
+  const overHours = policy !== null && checks.toHoursAfter > policy.maxWeeklyHours;
+  const shortRest = policy !== null && checks.restHours !== null && checks.restHours < policy.minRestHours;
   const blocked = !checks.toIsFree;
 
   return (
@@ -84,7 +84,7 @@ export function ApproveSwapModal({ swap, storeName, busy = false, onClose, onDec
           />
           <Row
             label={`${toFirst}’s hours this week`}
-            value={`${checks.toHoursThisWeek} → ${checks.toHoursAfter} h · ${overHours ? "over" : "within"} ${WEEKLY_HOURS_LIMIT}`}
+            value={`${checks.toHoursThisWeek} → ${checks.toHoursAfter} h · ${overHours ? "over" : "within"} ${policy?.maxWeeklyHours ?? "—"}`}
             tone={overHours ? "warning" : "default"}
           />
           <Row

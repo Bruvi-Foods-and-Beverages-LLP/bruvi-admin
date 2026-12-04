@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils/cn";
 
-export type StoreDetailTab = "overview" | "hours" | "menu" | "devices" | "staff";
+export type StoreDetailTab = "overview" | "hours" | "menu" | "devices" | "staff" | "delivery";
 
 interface StoreDetailTabsProps {
   activeTab: StoreDetailTab;
@@ -17,6 +17,7 @@ export function StoreDetailTabs({ activeTab, onTabChange }: StoreDetailTabsProps
     { key: "menu", label: "Menu" },
     { key: "devices", label: "Devices" },
     { key: "staff", label: "Staff" },
+    { key: "delivery", label: "Delivery" },
   ];
 
   return (

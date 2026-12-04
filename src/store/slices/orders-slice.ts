@@ -28,7 +28,7 @@ const initialFilters: OrdersQueryFilters = {
   store: "All",
   channel: "All",
   status: "All",
-  date: "Today",
+  date: "All",
   page: 1,
   limit: 10,
 };

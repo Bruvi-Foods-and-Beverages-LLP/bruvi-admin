@@ -446,6 +446,17 @@ export default function CreateLabProductPage() {
     setIsSubmitting(true);
 
     try {
+      const selectedStoreObjects = availableStores.filter((s) =>
+        selectedStoreIds.includes(s.id)
+      );
+      const pilotStoreNames =
+        selectedStoreObjects.length > 0
+          ? selectedStoreObjects.map((s) => s.shortName || s.name)
+          : selectedStoreIds;
+      const pilotCities = Array.from(
+        new Set(selectedStoreObjects.map((s) => s.city).filter(Boolean))
+      );
+
       await dispatch(
         createLabBatch({
           batchNumber: batchNo.trim(),
@@ -453,7 +464,10 @@ export default function CreateLabProductPage() {
           description: storyCopy.trim() || `${productName.trim()} limited pilot run.`,
           pricePaise: Math.round(numericPrice * 100),
           totalCups: cupQuantity,
-          pilotStores: selectedStoreIds,
+          pilotStores: pilotStoreNames,
+          pilotStoreIds: selectedStoreIds,
+          pilotCities,
+          recipeId: selectedRecipe?.id,
           recipeName: customRecipeName,
           recipeCostPaise: Math.round(activeRecipeCost * 100),
           startDate: new Date(startDate).toISOString(),

@@ -22,7 +22,7 @@ import {
 
 /** A create that failed half-way is retried with the same key, so it makes one draft. */
 const NEW_HIRE_KEY = "bruvi_new_hire_idempotency_key";
-const EDITABLE = new Set(["DRAFT", "DECLINED"]);
+const EDITABLE = new Set(["DRAFT", "DECLINED", "ACCEPTED"]);
 
 export default function NewStaffPage() {
   return (
@@ -128,8 +128,12 @@ function NewStaffWizard() {
     setSendError(null);
     try {
       await draft.flush();
-      await StaffOnboardingApi.submitHire(hire.id, draft.getVersion());
-      router.push(`/staff/onboarding?hire=${hire.id}`);
+      const res = await StaffOnboardingApi.submitHire(hire.id, draft.getVersion());
+      if (res.next === "ACTIVATED") {
+        router.push("/staff");
+      } else {
+        router.push(`/staff/onboarding?hire=${hire.id}`);
+      }
     } catch (error) {
       const body = error instanceof ApiClientError ? (error.response as unknown as { message?: string; code?: string }) : null;
       setSendError(body?.message ?? "Could not send the invite.");
@@ -173,13 +177,17 @@ function NewStaffWizard() {
       ? "Saving…"
       : draft.saveState === "error"
         ? "Couldn’t save"
-        : hire.status === "DECLINED"
-          ? "Declined · edit to resubmit"
-          : step === 5 && ready
-            ? "Ready to invite"
-            : draft.saveState === "saved"
-              ? "Draft saved"
-              : "Draft";
+        : hire.status === "ACCEPTED"
+          ? step === 5 && ready
+            ? "Ready to approve"
+            : "Accepted · Onboarding"
+          : hire.status === "DECLINED"
+            ? "Declined · edit to resubmit"
+            : step === 5 && ready
+              ? "Ready to invite"
+              : draft.saveState === "saved"
+                ? "Draft saved"
+                : "Draft";
 
   const stepProps: StepProps = { hire, options, stores, context, errors, onChange: draft.update };
 
@@ -200,6 +208,7 @@ function NewStaffWizard() {
         isSubmitting={sending}
         primaryDisabled={step === 5 && (!ready || draft.saveState === "error")}
         primaryTitle={step === 5 && !ready ? "Finish the steps listed below first." : undefined}
+        isAcceptedHire={hire.status === "ACCEPTED"}
       />
 
       {draft.conflictNotice && (
@@ -214,7 +223,14 @@ function NewStaffWizard() {
       {step === 2 && <StepRoleStore {...stepProps} />}
       {step === 3 && <StepDocumentsPay {...stepProps} validation={validation} />}
       {step === 4 && <StepAccessTraining {...stepProps} />}
-      {step === 5 && <StepReviewInvite {...stepProps} validation={validation} onJumpToStep={(s) => void goTo(s)} />}
+      {step === 5 && (
+        <StepReviewInvite
+          {...stepProps}
+          validation={validation}
+          isAcceptedHire={hire.status === "ACCEPTED"}
+          onJumpToStep={(s) => void goTo(s)}
+        />
+      )}
     </div>
   );
 }

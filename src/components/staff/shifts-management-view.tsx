@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { BruviIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -9,6 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StaffAvatar } from "@/components/staff/staff-avatar";
 import { ApproveSwapModal } from "@/components/staff/approve-swap-modal";
 import { FillOpenShiftDrawer } from "@/components/staff/fill-open-shift-drawer";
+import { CoverageTargetsDrawer } from "@/components/staff/coverage-targets-drawer";
+import { ShiftEditorDrawer, type ShiftEditorTarget } from "@/components/staff/shift-editor-drawer";
+import { ShiftTemplatesDrawer } from "@/components/staff/shift-templates-drawer";
+import { useRotaEvents } from "@/hooks/use-staff-events";
 import { StaffModuleHeader, StaffTabBar } from "@/components/staff/staff-header-and-tabs";
 import {
   addDays,
@@ -19,7 +24,9 @@ import {
   initialsOf,
   StaffManagementApi,
   type OpenShift,
+  type RotaCellShift,
   type RotaWeek,
+  type ShiftTemplate,
   type SwapRequest,
 } from "@/lib/api/staff-management";
 import { cn } from "@/lib/utils/cn";
@@ -46,6 +53,10 @@ export function ShiftsManagementView() {
   const [activeOpenShift, setActiveOpenShift] = React.useState<OpenShift | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [toast, setToast] = React.useState<{ text: string; error?: boolean } | null>(null);
+  const [editorTarget, setEditorTarget] = React.useState<ShiftEditorTarget | null>(null);
+  const [templates, setTemplates] = React.useState<ShiftTemplate[]>([]);
+  const [showTemplates, setShowTemplates] = React.useState(false);
+  const [showTargets, setShowTargets] = React.useState(false);
 
   const showToast = (text: string, error = false) => {
     setToast({ text, error });
@@ -57,30 +68,62 @@ export function ShiftsManagementView() {
     StaffManagementApi.listRotaStores()
       .then((res) => {
         setStores(res.stores);
-        setStoreId((prev) => prev || res.stores[0]?.id || "");
+        // A link from a staff profile opens their store and week: /staff/shifts?store=…&week=…
+        const params = new URLSearchParams(window.location.search);
+        const wanted = params.get("store");
+        const week = params.get("week");
+        if (week && /^\d{4}-\d{2}-\d{2}$/.test(week)) setWeekOf(week);
+        setStoreId((prev) => prev || (wanted && res.stores.some((s) => s.id === wanted) ? wanted : res.stores[0]?.id) || "");
       })
       .catch((e) => setLoadError(errorMessage(e, "Could not load your stores.")));
   }, []);
 
-  const loadRota = React.useCallback(async () => {
-    if (!storeId) return;
-    setLoading(true);
-    try {
-      setRota(await StaffManagementApi.getRota(storeId, weekOf));
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(errorMessage(e, "Could not load the rota."));
-    } finally {
-      setLoading(false);
-    }
-  }, [storeId, weekOf]);
+  /** `quiet` refreshes in place (a live change), without the loading skeleton. */
+  const loadRota = React.useCallback(
+    async (quiet = false) => {
+      if (!storeId) return;
+      if (!quiet) setLoading(true);
+      try {
+        setRota(await StaffManagementApi.getRota(storeId, weekOf));
+        setLoadError(null);
+      } catch (e) {
+        if (!quiet) setLoadError(errorMessage(e, "Could not load the rota."));
+      } finally {
+        if (!quiet) setLoading(false);
+      }
+    },
+    [storeId, weekOf],
+  );
 
   React.useEffect(() => {
     void loadRota();
   }, [loadRota]);
 
+  const loadTemplates = React.useCallback(async () => {
+    if (!storeId) return;
+    try {
+      setTemplates((await StaffManagementApi.listShiftTemplates(storeId)).templates);
+    } catch {
+      setTemplates([]);
+    }
+  }, [storeId]);
+
+  React.useEffect(() => {
+    void loadTemplates();
+  }, [loadTemplates]);
+
+  // Someone else changed this store's rota (another manager, a swap, a publish): refresh in place.
+  useRotaEvents(storeId || null, () => void loadRota(true));
+
   const store = stores?.find((s) => s.id === storeId) ?? null;
   const canEdit = store?.canEdit ?? false;
+
+  /** A shift can be added or changed from today on (the server refuses anything already started). */
+  const editableDay = (date: string) => canEdit && !!rota && date >= rota.week.today;
+  const openEditor = (shift: RotaCellShift) => editableDay(shift.date ?? "") && setEditorTarget({ mode: "edit", shift });
+  const addShift = (userId: string | null, date: string) => editableDay(date) && setEditorTarget({ mode: "create", userId, date });
+  /** The header button: the first day of this week still open for changes. */
+  const firstEditableDay = rota?.week.days.find((d) => editableDay(d)) ?? null;
 
   const run = async (key: string, action: () => Promise<string>) => {
     setBusy(key);
@@ -161,6 +204,27 @@ export function ShiftsManagementView() {
         title="Shift management"
         actions={
           <>
+            <Button
+              type="button"
+              variant="workspace"
+              size="compact"
+              disabled={!rota}
+              onClick={() => setShowTemplates(true)}
+              className="px-4"
+            >
+              Templates
+            </Button>
+            <Button
+              type="button"
+              variant="workspace"
+              size="compact"
+              disabled={!firstEditableDay}
+              title={!canEdit ? "Only the store manager or HQ can change this rota" : !firstEditableDay ? "This week is over" : undefined}
+              onClick={() => firstEditableDay && addShift(null, firstEditableDay)}
+              className="gap-1.5 px-4"
+            >
+              <Plus className="h-4 w-4" /> Add shift
+            </Button>
             <Button
               type="button"
               variant="workspace"
@@ -298,6 +362,33 @@ export function ShiftsManagementView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
+              {rota && !loading && (canEdit || rota.openRow.some((d) => d.shifts.length > 0)) && (
+                <tr className="bg-warning-surface/30">
+                  <td className="px-5 py-2.5">
+                    <p className="text-label-semi text-text">Open shifts</p>
+                    <p className="text-caption text-text-muted">Nobody on them yet</p>
+                  </td>
+                  {rota.openRow.map((day) => (
+                    <td key={day.date} className={cn("px-1.5 py-2 align-middle", day.date === rota.week.today && "bg-surface-brand/30")}>
+                      <div className="flex flex-col gap-1">
+                        {day.shifts.map((sh) => (
+                          <ShiftChip key={sh.id} shift={sh} onOpen={editableDay(day.date) ? () => openEditor(sh) : undefined} />
+                        ))}
+                        {editableDay(day.date) && (
+                          <button
+                            type="button"
+                            aria-label={`Add an open shift on ${dayLabel(day.date)}`}
+                            onClick={() => addShift(null, day.date)}
+                            className="flex w-full cursor-pointer items-center justify-center rounded-[6px] py-1 text-text-muted opacity-60 hover:bg-background-subtle hover:text-primary hover:opacity-100"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              )}
               {!rota || loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i}>
@@ -319,7 +410,9 @@ export function ShiftsManagementView() {
                       <div className="flex items-center gap-2.5">
                         <StaffAvatar initials={initialsOf(row.name)} tone={TONES[rowIdx % TONES.length]} size="sm" />
                         <div className="min-w-0">
-                          <p className="truncate text-label-semi text-text">{row.name}</p>
+                          <Link href={`/staff/${row.userId}`} className="block truncate text-label-semi text-text hover:text-primary hover:underline">
+                            {row.name}
+                          </Link>
                           <p className="truncate text-caption text-text-muted">{row.roleLabel}</p>
                         </div>
                       </div>
@@ -331,18 +424,10 @@ export function ShiftsManagementView() {
                       return (
                         <td key={cell.date} className={cn("px-1.5 py-2 align-middle", isToday && "bg-surface-brand/30")}>
                           {cell.kind === "shift" && (
-                            <div
-                              title={cell.draft ? "Draft · not published yet" : undefined}
-                              className={cn(
-                                "rounded-[6px] px-2.5 py-1.5 text-caption-bold tnum",
-                                cell.station === "counter" && "bg-info-surface text-primary",
-                                cell.station === "bar" && "bg-category-coffee-surface text-category-coffee",
-                                cell.station === "kitchen" && "bg-category-matcha-surface text-category-matcha",
-                                !cell.station && "bg-background-subtle text-text",
-                                cell.draft && "border border-dashed border-border-strong",
-                              )}
-                            >
-                              {cell.label}
+                            <div className="flex flex-col gap-1">
+                              {cell.shifts.map((sh) => (
+                                <ShiftChip key={sh.id} shift={sh} onOpen={editableDay(cell.date) ? () => openEditor(sh) : undefined} />
+                              ))}
                             </div>
                           )}
                           {cell.kind === "swap" && (
@@ -359,7 +444,22 @@ export function ShiftsManagementView() {
                               {cell.label}
                             </div>
                           )}
-                          {cell.kind === "off" && <span className="px-2 text-caption text-text-muted">{cell.label}</span>}
+                          {cell.kind === "off" &&
+                            (editableDay(cell.date) ? (
+                              <button
+                                type="button"
+                                aria-label={`Add a shift for ${row.name} on ${dayLabel(cell.date)}`}
+                                onClick={() => addShift(row.userId, cell.date)}
+                                className="group flex w-full cursor-pointer items-center rounded-[6px] px-2 py-1.5 text-caption text-text-muted hover:bg-background-subtle"
+                              >
+                                <span className="group-hover:hidden">{cell.label}</span>
+                                <span className="hidden items-center gap-1 text-caption-bold text-primary group-hover:inline-flex">
+                                  <Plus className="h-3.5 w-3.5" /> Add
+                                </span>
+                              </button>
+                            ) : (
+                              <span className="px-2 text-caption text-text-muted">{cell.label}</span>
+                            ))}
                         </td>
                       );
                     })}
@@ -406,12 +506,19 @@ export function ShiftsManagementView() {
                 {coverage?.hasTargets ? " vs staff needed" : " · no staffing targets set for this day"}
               </p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+            {rota && (
+              <Button type="button" variant="workspace" size="compact" onClick={() => setShowTargets(true)} className="px-3">
+                {canEdit ? "Set staff needed" : "Staff needed"}
+              </Button>
+            )}
             {shortHours.length > 0 && (
               <span className="inline-flex items-center rounded-[12px] bg-error-surface px-2.5 py-1 text-caption-bold text-error tnum">
                 Short {Math.min(...shortHours.map((h) => (h.needed ?? 0) - h.scheduled))}–
                 {Math.max(...shortHours.map((h) => (h.needed ?? 0) - h.scheduled))} staff · {shortHours.length} hour(s)
               </span>
             )}
+            </div>
           </div>
 
           {coverage && (
@@ -535,19 +642,20 @@ export function ShiftsManagementView() {
                             {dayMonth(os.date)} · {clock(os.start)}–{clock(os.end)}
                             {os.uncovered ? " · uncovered now" : ""}
                             {os.offersSent ? ` · offered to ${os.offersSent}` : ""}
+                            {os.claims?.length ? ` · ${os.claims.length} asked for it` : ""}
                           </p>
                         </div>
                       </div>
                       <Button
                         type="button"
-                        variant={idx === 0 && !os.offersSent ? "default" : "workspace"}
+                        variant={(idx === 0 && !os.offersSent) || os.claims?.length ? "default" : "workspace"}
                         size="compact"
                         disabled={!editable}
                         title={editable ? undefined : "Only that store’s manager or HQ can offer this shift"}
                         onClick={() => setActiveOpenShift(os)}
                         className="shrink-0 px-3"
                       >
-                        {os.offersSent ? "Offer to more" : "Offer to staff"}
+                        {os.claims?.length ? "Review requests" : os.offersSent ? "Offer to more" : "Offer to staff"}
                       </Button>
                     </div>
                   );
@@ -617,6 +725,48 @@ export function ShiftsManagementView() {
         onDecision={(decision) => activeSwap && void handleSwap(activeSwap, decision)}
       />
 
+      {rota && editorTarget && (
+        <ShiftEditorDrawer
+          key={editorTarget.mode === "edit" ? editorTarget.shift.id : `new-${editorTarget.userId ?? "open"}-${editorTarget.date}`}
+          target={editorTarget}
+          outletId={rota.store.id}
+          storeName={rota.store.name}
+          people={rota.rows.map((r) => ({ userId: r.userId, name: r.name, roleLabel: r.roleLabel }))}
+          templates={templates}
+          today={rota.week.today}
+          onClose={() => setEditorTarget(null)}
+          onDone={(message) => {
+            setEditorTarget(null);
+            showToast(message);
+            void loadRota(true);
+          }}
+        />
+      )}
+      {rota && showTemplates && (
+        <ShiftTemplatesDrawer
+          outletId={rota.store.id}
+          storeName={rota.store.name}
+          templates={templates}
+          canEdit={canEdit}
+          onClose={() => setShowTemplates(false)}
+          onChanged={() => void loadTemplates()}
+        />
+      )}
+      {rota && showTargets && (
+        <CoverageTargetsDrawer
+          key={rota.store.id}
+          outletId={rota.store.id}
+          storeName={rota.store.name}
+          canEdit={canEdit}
+          onClose={() => setShowTargets(false)}
+          onSaved={() => {
+            setShowTargets(false);
+            showToast("Staff needed per hour saved");
+            void loadRota(true);
+          }}
+        />
+      )}
+
       <FillOpenShiftDrawer
         shift={activeOpenShift}
         onClose={() => setActiveOpenShift(null)}
@@ -625,7 +775,66 @@ export function ShiftsManagementView() {
           showToast(`Offered the shift to ${offered} ${offered === 1 ? "person" : "people"}${bonus ? " (+₹200 bonus)" : ""}`);
           void loadRota();
         }}
+        onDecided={(message) => {
+          setActiveOpenShift(null);
+          showToast(message);
+          void loadRota();
+        }}
       />
+    </div>
+  );
+}
+
+const ATTENDANCE_LABEL = { on_time: "On time", late: "Late", not_in: "Not in yet", no_show: "No-show" } as const;
+
+/** One shift in the grid, coloured by station; dashed while a draft. Opens the editor when editable. */
+function ShiftChip({ shift, onOpen }: { shift: RotaCellShift; onOpen?: () => void }) {
+  const draft = shift.status === "DRAFT";
+  const open = shift.status === "OPEN";
+  const title = [
+    open ? "Open shift" : draft ? "Draft · not published yet" : "Published",
+    shift.changedAfterPublish ? "changed after publishing" : null,
+    shift.attendance ? ATTENDANCE_LABEL[shift.attendance] : null,
+    shift.roleLabel,
+    shift.note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const className = cn(
+    "relative w-full rounded-[6px] px-2.5 py-1.5 text-left text-caption-bold tnum",
+    shift.station === "counter" && "bg-info-surface text-primary",
+    shift.station === "bar" && "bg-category-coffee-surface text-category-coffee",
+    shift.station === "kitchen" && "bg-category-matcha-surface text-category-matcha",
+    !shift.station && "bg-background-subtle text-text",
+    (draft || open) && "border border-dashed border-border-strong",
+    onOpen && "cursor-pointer hover:opacity-85",
+  );
+  const body = (
+    <>
+      {shift.label}
+      {open && shift.roleLabel ? <span className="block truncate text-caption font-normal">{shift.roleLabel}</span> : null}
+      {shift.attendance && shift.attendance !== "on_time" ? (
+        <span
+          className={cn(
+            "mt-0.5 block w-fit rounded-[4px] px-1 text-[10px] font-semibold uppercase leading-4 tracking-wide",
+            shift.attendance === "late" && "bg-warning-surface text-warning",
+            shift.attendance === "no_show" && "bg-error-surface text-error",
+            shift.attendance === "not_in" && "bg-surface text-text-secondary",
+          )}
+        >
+          {ATTENDANCE_LABEL[shift.attendance]}
+        </span>
+      ) : null}
+      {shift.changedAfterPublish && <span aria-hidden className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-warning" />}
+    </>
+  );
+  return onOpen ? (
+    <button type="button" title={title} onClick={onOpen} className={className}>
+      {body}
+    </button>
+  ) : (
+    <div title={title} className={className}>
+      {body}
     </div>
   );
 }
