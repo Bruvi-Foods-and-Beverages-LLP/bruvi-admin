@@ -12,7 +12,6 @@ import {
   ExtendWindowDialog,
 } from "@/components/lab/batch-actions-dialogs";
 import { Download, Award, Loader2 } from "lucide-react";
-import { LabBatchItem } from "@/types/lab";
 
 /**
  * A093 Lab Performance Analytics Page (Figma 474:245363)
@@ -29,32 +28,37 @@ export default function LabPerformancePage() {
     dispatch(fetchLabPerformance());
   }, [dispatch]);
 
-  const activeBatch: LabBatchItem = {
-    id: "batch_07",
-    batchNumber: "07",
-    batchCode: "BATCH 07 · LIVE",
-    name: "Yuzu Matcha Tonic",
-    subtitle: "Ceremonial matcha, yuzu, chilled tonic",
-    pricePaise: 26000,
-    status: "LIVE",
-    statusLabel: "Live",
-    windowLabel: "26 Sep – 10 Oct",
-    storesCount: 6,
-    cupsSold: 2340,
-    totalCups: 4000,
-    rating: 4.5,
-    ratingCount: 312,
-    wouldBuyAgainPct: 61,
-    marginPct: 71,
-    imagePath: "assets/images/bruvi_lab_tonic.png",
-  };
-
   const batches = performance?.batches || [];
   const funnel = performance?.conversionFunnel || [];
-  const decision = performance?.decision;
+  const decision = performance?.decision ?? null;
+  const targetBatch = performance?.targetBatch ?? null;
+
+  /** CSV of the comparison table exactly as the API returned it. */
+  const exportCsv = () => {
+    const cell = (v: string | number | null | undefined) => {
+      const text = v === null || v === undefined ? "" : String(v);
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const rows = [
+      ["Batch", "Name", "Status", "Stores", "Cups sold", "Cups/store/day", "Avg rating", "Would buy again %", "Margin %", "Reorder rate %"],
+      ...batches.map((b) => [
+        b.batchNumber, b.name, b.status, b.storesCount, b.cupsSold, b.cupsPerStorePerDay,
+        b.avgRating, b.wouldBuyAgainPct, b.marginPct, b.reorderRatePct,
+      ]),
+    ];
+    const blob = new Blob([rows.map((r) => r.map(cell).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `bruvi_lab_performance_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-16">
+    <div className="w-full flex flex-col gap-6 pb-16">
       {/* 1. Header with Export CSV & Promote Actions */}
       <LabHeader
         backHref="/lab"
@@ -65,31 +69,23 @@ export default function LabPerformancePage() {
           <>
             <button
               type="button"
-              onClick={() => {
-                // Download CSV mock or alert
-                const csvContent =
-                  "data:text/csv;charset=utf-8,Batch,Stores,Cups Sold,Rating,Repeat %\nB05,8,1610,4.0,52%\nB06,8,1980,4.2,48%\nB07,6,2340,4.5,61%";
-                const encodedUri = encodeURI(csvContent);
-                const link = document.createElement("a");
-                link.setAttribute("href", encodedUri);
-                link.setAttribute("download", "bruvi_lab_performance.csv");
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-              }}
-              className="h-9 px-4 rounded-[12px] border border-[#dce2ea] bg-white hover:bg-[#f5f7fa] text-label text-[#0F2340] flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+              onClick={exportCsv}
+              disabled={batches.length === 0}
+              className="h-9 px-4 rounded-[12px] border border-[#dce2ea] bg-white hover:bg-[#f5f7fa] text-label text-[#0F2340] flex items-center gap-2 transition-colors cursor-pointer shadow-2xs disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Download className="h-4 w-4 text-[#55647A]" />
               <span>Export CSV</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setIsPromoteOpen(true)}
-              className="h-9 px-4 rounded-[12px] bg-[#1C3A66] hover:bg-[#0F2340] text-label text-white flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
-            >
-              <Award className="h-4 w-4 text-white" />
-              <span>Promote Batch 07</span>
-            </button>
+            {targetBatch && (
+              <button
+                type="button"
+                onClick={() => setIsPromoteOpen(true)}
+                className="h-9 px-4 rounded-[12px] bg-[#1C3A66] hover:bg-[#0F2340] text-label text-white flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+              >
+                <Award className="h-4 w-4 text-white" />
+                <span>Promote Batch {targetBatch.batchNumber}</span>
+              </button>
+            )}
           </>
         }
       />
@@ -114,7 +110,10 @@ export default function LabPerformancePage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full">
             {/* Left Column (7 cols ~ 660px) */}
             <div className="lg:col-span-7 flex flex-col gap-6">
-              <ConversionFunnelCard stages={funnel} batchName="Batch 07" />
+              <ConversionFunnelCard
+                stages={funnel}
+                batchName={targetBatch ? `Batch ${targetBatch.batchNumber}` : undefined}
+              />
             </div>
 
             {/* Right Column (5 cols ~ 450px) */}
@@ -122,8 +121,8 @@ export default function LabPerformancePage() {
               {decision && (
                 <GraduationDecisionCard
                   decision={decision}
-                  onPromoteClick={() => setIsPromoteOpen(true)}
-                  onExtendClick={() => setIsExtendOpen(true)}
+                  onPromoteClick={targetBatch ? () => setIsPromoteOpen(true) : undefined}
+                  onExtendClick={targetBatch ? () => setIsExtendOpen(true) : undefined}
                 />
               )}
             </div>
@@ -131,20 +130,25 @@ export default function LabPerformancePage() {
         </>
       )}
 
-      {/* Action Modals */}
-      <PromoteToMenuModal
-        batch={activeBatch}
-        isOpen={isPromoteOpen}
-        onClose={() => setIsPromoteOpen(false)}
-        onSuccess={() => dispatch(fetchLabPerformance())}
-      />
+      {/* Action Modals — act on the batch the decision is about */}
+      {targetBatch && (
+        <>
+          <PromoteToMenuModal
+            key={`promote-${targetBatch.id}`}
+            batch={targetBatch}
+            isOpen={isPromoteOpen}
+            onClose={() => setIsPromoteOpen(false)}
+            onSuccess={() => dispatch(fetchLabPerformance())}
+          />
 
-      <ExtendWindowDialog
-        batch={activeBatch}
-        isOpen={isExtendOpen}
-        onClose={() => setIsExtendOpen(false)}
-        onSuccess={() => dispatch(fetchLabPerformance())}
-      />
+          <ExtendWindowDialog
+            batch={targetBatch}
+            isOpen={isExtendOpen}
+            onClose={() => setIsExtendOpen(false)}
+            onSuccess={() => dispatch(fetchLabPerformance())}
+          />
+        </>
+      )}
     </div>
   );
 }

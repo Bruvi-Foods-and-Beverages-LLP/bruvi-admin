@@ -354,11 +354,14 @@ export const updateStoreThunk = createAsyncThunk(
     { rejectWithValue }
   ) => {
     try {
-      const res = await fetch(`/api/proxy/stores/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await AdminAuthClient.authenticatedFetch(
+        `/api/proxy/stores/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
 
       const responseJson = await res.json().catch(() => null);
 
@@ -519,7 +522,17 @@ export const storesSlice = createSlice({
       const idx = state.stores.findIndex((s) => s.id === saved.id);
       if (idx !== -1) state.stores[idx] = merge(state.stores[idx]);
       if (state.currentStoreOverview?.store.id === saved.id) {
-        state.currentStoreOverview.store = merge(state.currentStoreOverview.store);
+        const mergedStore = merge(state.currentStoreOverview.store);
+        state.currentStoreOverview.store = mergedStore;
+        const hasExplicitPause = typeof mergedStore.metadata?.appOrdersPaused === "boolean";
+        const appOrdersPaused = hasExplicitPause
+          ? Boolean(mergedStore.metadata?.appOrdersPaused)
+          : mergedStore.status === "Busy mode";
+        const open = mergedStore.isOpen;
+        state.currentStoreOverview.liveChannels.appPickup = {
+          status: !open ? "OFFLINE" : appOrdersPaused ? "PAUSED" : "ONLINE",
+          detail: !open ? "Store closed" : appOrdersPaused ? "Paused" : "Taking orders",
+        };
       }
       if (state.editStore?.id === saved.id) state.editStore = merge(state.editStore);
       state.error = null;

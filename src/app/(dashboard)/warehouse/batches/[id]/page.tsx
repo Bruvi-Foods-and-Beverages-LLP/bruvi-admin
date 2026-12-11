@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import { BatchDetailView } from "@/components/warehouse/batch-detail-view";
 
-export const metadata: Metadata = {
-  title: "Batch Detail · Warehouse · BRUVI HQ",
-  description: "Lot traceability, cold-chain temperature log, QC certificate, and recall readiness.",
-};
+export const metadata: Metadata = { title: "Batch · Warehouse · BRUVI HQ" };
 
-export default async function BatchDetailPage({
+export default async function WarehouseDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ location_id?: string | string[] }>;
 }) {
-  const { id } = await params;
-  return <BatchDetailView batchId={id} />;
+  const [{ id }, { location_id }] = await Promise.all([params, searchParams]);
+  return (
+    <BatchDetailView
+      batchId={id}
+      locationId={Array.isArray(location_id) ? location_id[0] : location_id}
+    />
+  );
 }

@@ -14,8 +14,8 @@ export default async function StockAdjustmentPage({
   const { store, item } = await searchParams;
   return (
     <StockAdjustmentView
-      initialStoreId={store || "indiranagar"}
-      initialItemId={item || "ing-oat-1l"}
+      initialStoreId={store}
+      initialItemId={item}
     />
   );
 }

@@ -8,8 +8,16 @@ interface PageProps {
 }
 
 export default function NewProductPage({ searchParams }: PageProps) {
-  const { duplicate } = React.use(searchParams);
+  const { duplicate, draft } = React.use(searchParams);
   const duplicateFromId = typeof duplicate === "string" ? duplicate : undefined;
+  const draftId = typeof draft === "string" ? draft : undefined;
 
-  return <ProductEditor mode="create" duplicateFromId={duplicateFromId} />;
+  return (
+    <ProductEditor
+      mode={draftId ? "edit" : "create"}
+      productId={draftId}
+      duplicateFromId={duplicateFromId}
+      isDraftResume={Boolean(draftId)}
+    />
+  );
 }

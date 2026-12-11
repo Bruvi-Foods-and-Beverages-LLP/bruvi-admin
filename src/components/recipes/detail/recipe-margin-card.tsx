@@ -4,9 +4,10 @@ import * as React from "react";
 import { RecipeSizeFormulation } from "@/types/recipes";
 
 interface RecipeMarginCardProps {
-  formulation: RecipeSizeFormulation;
+  /** null when the version has no sizes yet: the card stays, with "—" values. */
+  formulation: RecipeSizeFormulation | null;
   targetMargin?: number;
-  regularComparisonText?: string;
+  regularComparisonText?: string | null;
 }
 
 /**
@@ -19,7 +20,7 @@ export function RecipeMarginCard({
   targetMargin = 75.0,
   regularComparisonText,
 }: RecipeMarginCardProps) {
-  const isAboveTarget = formulation.marginPercentage >= targetMargin;
+  const isAboveTarget = formulation ? formulation.marginPercentage >= targetMargin : false;
 
   return (
     <div className="w-full rounded-[16px] bg-primary text-text-inverse p-5 flex flex-col gap-4 shadow-sm select-none">
@@ -29,13 +30,13 @@ export function RecipeMarginCard({
           Gross margin
         </span>
         <span className="inline-flex items-center px-2 py-0.5 rounded-pill bg-[#7FD3A2]/20 text-[#7FD3A2] text-caption-bold">
-          {isAboveTarget ? `Above ${targetMargin}% target` : `Below target`}
+          {!formulation ? "No sizes yet" : isAboveTarget ? `Above ${targetMargin}% target` : `Below target`}
         </span>
       </div>
 
       {/* Hero Margin Percentage (Figma Frame 474:230128) */}
       <div className="text-display-m font-display text-white tracking-tight -mt-1">
-        {formulation.marginPercentage.toFixed(1)}%
+        {formulation ? `${formulation.marginPercentage.toFixed(1)}%` : "—"}
       </div>
 
       {/* 3 Metric Columns (Figma Frames 474:230130..474:230138) */}
@@ -44,17 +45,17 @@ export function RecipeMarginCard({
         <div className="flex flex-col">
           <span className="text-caption text-sky-200">Cost / serve</span>
           <span className="text-price-s text-white font-display mt-0.5">
-            ₹{formulation.costPerServe.toFixed(2)}
+            {formulation ? `₹${formulation.costPerServe.toFixed(2)}` : "—"}
           </span>
         </div>
 
         {/* Menu price · Size */}
         <div className="flex flex-col">
           <span className="text-caption text-sky-200 truncate">
-            Menu price · {formulation.shortLabel}
+            {formulation ? `Menu price · ${formulation.shortLabel}` : "Menu price"}
           </span>
           <span className="text-price-s text-white font-display mt-0.5">
-            ₹{formulation.menuPrice}
+            {formulation ? `₹${formulation.menuPrice}` : "—"}
           </span>
         </div>
 
@@ -62,7 +63,7 @@ export function RecipeMarginCard({
         <div className="flex flex-col">
           <span className="text-caption text-sky-200">Yield</span>
           <span className="text-label text-white font-bold mt-0.5 truncate">
-            {formulation.yield}
+            {formulation?.yield || "—"}
           </span>
         </div>
       </div>

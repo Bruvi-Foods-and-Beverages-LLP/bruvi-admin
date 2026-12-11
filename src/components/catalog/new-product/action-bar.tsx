@@ -1,7 +1,6 @@
 "use client";
 
 import { Loader2, Trash2, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 import type { ProductStatus } from "@/types/catalog";
 
@@ -21,7 +20,7 @@ interface ActionBarProps {
   onRestore?: () => void;
 }
 
-/** Bottom action card — static at the end of the page, same pattern as Create store. */
+/** Sticky full-bleed bottom action bar matching Figma 474:227529. */
 export function ActionBar({
   mode = "create",
   status = "DRAFT",
@@ -40,76 +39,92 @@ export function ActionBar({
   const needsAttention = attention.length > 0;
   const isArchived = status === "ARCHIVED";
 
+  const dotClass = isArchived
+    ? "bg-text-muted"
+    : dirty
+      ? "bg-warning"
+      : needsAttention
+        ? "bg-error"
+        : "bg-success";
+
   return (
-    <div className="mt-8 flex w-full flex-col items-stretch justify-between gap-4 rounded-[16px] border border-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:p-5">
-      <div className="flex min-w-0 flex-col gap-0.5" role="status" aria-live="polite">
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              "h-2.5 w-2.5 shrink-0 rounded-full transition-colors",
-              isArchived ? "bg-[#7F8CA0]" : needsAttention ? "bg-error" : "bg-success"
-            )}
-          />
-          <span
-            className={cn(
-              "text-body-s font-medium",
-              isArchived ? "text-[#55647A]" : needsAttention ? "text-error" : "text-success"
-            )}
-          >
-            {isArchived
-              ? "This product is archived and hidden from all stores."
+    <div className="sticky -bottom-5 md:-bottom-6 z-20 -mx-4 md:-mx-5 -mb-5 md:-mb-6 mt-8 bg-surface border-t border-border px-4 sm:px-8 min-h-[72px] py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-raised">
+      <div className="flex items-center gap-2 min-w-0 flex-wrap" role="status" aria-live="polite">
+        <span className={cn("h-2 w-2 shrink-0 rounded-full transition-colors", dotClass)} />
+        <span className="text-label text-text">
+          {isArchived
+            ? "Archived"
+            : dirty
+              ? "Unsaved changes"
               : needsAttention
                 ? `${attention.length} item${attention.length > 1 ? "s" : ""} need${attention.length === 1 ? "s" : ""} attention · ${attention[0]}`
-                : "All required details are filled in."}
-          </span>
-        </div>
-        <span className="pl-[18px] text-caption text-text-muted">
-          {dirty ? "Unsaved changes" : "No changes yet"}
-          {mode === "create" && autosavedAt && ` · Draft autosaved ${autosavedAt}`}
+                : "All required details are filled in"}
         </span>
+        {!isArchived && (
+          <span className="text-body-s text-text-secondary">
+            {mode === "create" && autosavedAt
+              ? `· Draft autosaved ${autosavedAt}`
+              : needsAttention && dirty
+                ? `· ${attention.length} required`
+                : !dirty
+                  ? "· No changes yet"
+                  : ""}
+          </span>
+        )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
         {mode === "edit" && onArchive && !isArchived && (
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="compact"
             onClick={onArchive}
             disabled={isSubmitting}
-            className="gap-1.5 border-[#fce8e6] text-[#c0352b] hover:bg-[#fce8e6] hover:text-[#a02a20]"
+            className="h-12 px-5 rounded-[12px] border border-error/30 bg-surface text-label-button text-error hover:bg-error-surface transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
             <span>Archive</span>
-          </Button>
+          </button>
         )}
 
         {isArchived && onRestore && (
-          <Button
+          <button
             type="button"
-            variant="workspace"
-            size="compact"
             onClick={onRestore}
             disabled={isSubmitting}
-            className="gap-1.5"
+            className="h-12 px-5 rounded-[12px] border border-border-strong bg-surface text-label-button text-text hover:bg-background-subtle transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <RotateCcw className="h-4 w-4" />
             <span>Restore product</span>
-          </Button>
+          </button>
         )}
 
-        <Button type="button" variant="outline" size="compact" onClick={onCancel} disabled={isSubmitting}>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={isSubmitting}
+          className="h-12 px-5 rounded-[12px] bg-transparent text-label-button text-text-secondary hover:text-text hover:bg-background-subtle transition-colors cursor-pointer disabled:opacity-50"
+        >
           Cancel
-        </Button>
+        </button>
 
         {!isArchived && onSaveDraft && (
-          <Button type="button" variant="workspace" size="compact" onClick={onSaveDraft} disabled={isSubmitting}>
+          <button
+            type="button"
+            onClick={onSaveDraft}
+            disabled={isSubmitting}
+            className="h-12 px-5 rounded-[12px] border border-border-strong bg-surface text-label-button text-text hover:bg-background-subtle transition-colors cursor-pointer disabled:opacity-50"
+          >
             {status === "ACTIVE" ? "Unpublish" : "Save draft"}
-          </Button>
+          </button>
         )}
 
         {!isArchived && (
-          <Button type="button" size="compact" onClick={onPublish} disabled={isSubmitting} className="gap-2 px-5">
+          <button
+            type="button"
+            onClick={onPublish}
+            disabled={isSubmitting}
+            className="h-12 px-6 rounded-[12px] bg-primary hover:bg-primary-pressed text-label-button text-on-primary transition-colors cursor-pointer inline-flex items-center gap-2 disabled:opacity-70"
+          >
             {isSubmitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -117,10 +132,13 @@ export function ActionBar({
               </>
             ) : (
               <span>
-                {primaryLabel ?? (mode === "edit" ? "Save changes" : `Publish to ${publishCount} store${publishCount === 1 ? "" : "s"}`)}
+                {primaryLabel ??
+                  (mode === "edit"
+                    ? "Save changes"
+                    : `Publish to ${publishCount} store${publishCount === 1 ? "" : "s"}`)}
               </span>
             )}
-          </Button>
+          </button>
         )}
       </div>
     </div>

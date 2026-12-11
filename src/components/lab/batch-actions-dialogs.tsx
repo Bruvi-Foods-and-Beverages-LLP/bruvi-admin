@@ -65,7 +65,9 @@ export function EndEarlyDialog({ batch, isOpen, onClose, onSuccess }: ActionDial
           )}
 
           <p className="text-body-s text-[#55647A]">
-            Ending this batch will immediately 86 it across all 6 pilot stores and mark the experiment as ended.
+            Ending this batch will immediately 86 it across{" "}
+            {batch.storesCount === 1 ? "its pilot store" : `all ${batch.storesCount} pilot stores`} and mark the
+            experiment as ended.
           </p>
 
           <div>
@@ -298,12 +300,27 @@ export function PromoteToMenuModal({ batch, isOpen, onClose, onSuccess }: Action
             </div>
           )}
 
-          <div className="p-3.5 rounded-[12px] bg-[#EBF1DE] border border-[#C6D8A8] text-[#566F2C] flex items-center gap-2.5">
-            <Check className="h-5 w-5 shrink-0" />
-            <div className="text-caption-bold">
-              Meets graduation thresholds: ★ {batch.rating ?? 4.5} rating, {batch.wouldBuyAgainPct ?? 61}% repeat intent (&gt;60% bar).
-            </div>
-          </div>
+          {(() => {
+            // Same bars as the backend's graduation checklist: ≥ 4.2★ and ≥ 60% would buy again.
+            const rating = batch.rating;
+            const repeat = batch.wouldBuyAgainPct;
+            const meets = (rating ?? 0) >= 4.2 && (repeat ?? 0) >= 60;
+            const figures = `★ ${rating ?? "—"} rating, ${repeat ?? "—"}% repeat intent (≥60% bar)`;
+            return (
+              <div
+                className={`p-3.5 rounded-[12px] border flex items-center gap-2.5 ${
+                  meets
+                    ? "bg-[#EBF1DE] border-[#C6D8A8] text-[#566F2C]"
+                    : "bg-[#FEF3C7] border-[#FCD34D] text-[#92400E]"
+                }`}
+              >
+                {meets ? <Check className="h-5 w-5 shrink-0" /> : <AlertTriangle className="h-5 w-5 shrink-0" />}
+                <div className="text-caption-bold">
+                  {meets ? `Meets graduation thresholds: ${figures}.` : `Below graduation thresholds: ${figures}.`}
+                </div>
+              </div>
+            );
+          })()}
 
           <div>
             <label className="text-label text-[#0F2340] block mb-1.5">

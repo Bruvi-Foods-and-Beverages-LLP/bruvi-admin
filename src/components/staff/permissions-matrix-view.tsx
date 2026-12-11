@@ -156,7 +156,7 @@ export function PermissionsMatrixView() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+    <div className="w-full flex flex-col gap-5 pb-10">
       <StaffModuleHeader
         overline="Staff / Permissions"
         title="Permissions"

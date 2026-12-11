@@ -12,59 +12,101 @@ import {
   CampaignChannelTab,
 } from "@/components/marketing/detail/campaign-message-editor";
 import { CampaignLivePreview } from "@/components/marketing/detail/campaign-live-preview";
-import { FALLBACK_CAMPAIGN_TABLE_ITEMS } from "@/lib/api/marketing";
+import { MarketingApi } from "@/lib/api/marketing";
 
 interface CampaignDetailPageProps {
   params: Promise<{ id: string }>;
 }
 
-/**
- * Campaign Detail Page (Figma Node 474:242117 - A082 Campaign Authoring & Detail)
- * - Conforms strictly to 1136px grid, 4px spacing units, Archivo & Manrope tokens.
- * - Header with overline breadcrumb, title, "Save draft", "Continue to Offer", and 5 tabs.
- * - 6-step visual progress tracking bar: Goal, Audience, Message, Offer, Schedule, Review.
- * - 2-column main area (1136px total width):
- *   - Left: Form editor (712px) with channels, title/body char counters, token insertion, deep link, rich image.
- *   - Right: Live preview mock (400px) with lockscreen clock face (9:41), notification card, and iOS/Android switch.
- */
 export default function CampaignDetailPage({ params }: CampaignDetailPageProps) {
   const unwrappedParams = React.use(params);
   const campaignId = unwrappedParams.id;
   const router = useRouter();
 
-  // Find existing campaign or default to Diwali Gift Cards (Figma 474:242117)
-  const existingCampaign = FALLBACK_CAMPAIGN_TABLE_ITEMS.find(
-    (c) => c.id === campaignId || c.code.toLowerCase() === campaignId?.toLowerCase()
-  );
-
-  const campaignName = existingCampaign?.name || "Diwali Gift Cards";
-  const campaignCode = existingCampaign?.code || "CMP-0294";
+  const [campaignName, setCampaignName] = React.useState("Campaign");
+  const [campaignCode, setCampaignCode] = React.useState("CMP");
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
 
   // Form State
   const [currentStep, setCurrentStep] = React.useState<CampaignStep>("message");
   const [channel, setChannel] = React.useState<CampaignChannelTab>("push");
-  const [title, setTitle] = React.useState("{first_name}, gift a BRUVI this Diwali");
-  const [body, setBody] = React.useState(
-    "Send a BRUVI gift card from ₹500 and let them pick the brew. Bonus ₹100 on cards of ₹1,000+."
-  );
-  const [deepLink, setDeepLink] = React.useState("bruvi://giftcards/diwali");
-  const [imageFileName, setImageFileName] = React.useState("diwali-giftcard-1x1.png");
+  const [title, setTitle] = React.useState("");
+  const [body, setBody] = React.useState("");
+  const [deepLink, setDeepLink] = React.useState("/menu");
+  const [imageFileName, setImageFileName] = React.useState("");
 
   // Feedback notifications
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
-  const handleSaveDraft = () => {
-    setFeedback("Draft saved successfully.");
-    setTimeout(() => setFeedback(null), 3000);
+  React.useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    MarketingApi.getCampaign(campaignId)
+      .then((c) => {
+        if (cancelled) return;
+        setCampaignName(c.name);
+        setCampaignCode(c.code);
+        setTitle(c.title);
+        setBody(c.body);
+        setDeepLink(c.link || "/menu");
+        setImageFileName(c.imageUrl || "");
+        if (c.channels.includes("in_app") && !c.channels.includes("push")) setChannel("in-app");
+        else if (c.channels.includes("whatsapp")) setChannel("whatsapp");
+        else setChannel("push");
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setFeedback(err instanceof Error ? err.message : "Failed to load campaign");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [campaignId]);
+
+  const handleSaveDraft = async () => {
+    setSaving(true);
+    try {
+      await MarketingApi.updateCampaign(campaignId, {
+        title: title.trim() || campaignName,
+        body: body.trim() || campaignName,
+        link: deepLink.trim() || null,
+        imageUrl: imageFileName.trim() || null,
+      });
+      setFeedback("Campaign draft saved to database.");
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Failed to save draft.");
+    } finally {
+      setSaving(false);
+      setTimeout(() => setFeedback(null), 3500);
+    }
   };
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     if (currentStep === "message") setCurrentStep("offer");
     else if (currentStep === "offer") setCurrentStep("schedule");
     else if (currentStep === "schedule") setCurrentStep("review");
     else {
-      setFeedback("Campaign submitted successfully!");
-      setTimeout(() => setFeedback(null), 3000);
+      setSaving(true);
+      try {
+        await MarketingApi.updateCampaign(campaignId, {
+          title: title.trim() || campaignName,
+          body: body.trim() || campaignName,
+          link: deepLink.trim() || null,
+          imageUrl: imageFileName.trim() || null,
+        });
+        await MarketingApi.launchCampaign(campaignId);
+        setFeedback("Campaign launched with anti-duplication & frequency capping.");
+      } catch (err) {
+        setFeedback(err instanceof Error ? err.message : "Failed to launch campaign.");
+      } finally {
+        setSaving(false);
+        setTimeout(() => setFeedback(null), 4000);
+      }
     }
   };
 
@@ -73,7 +115,7 @@ export default function CampaignDetailPage({ params }: CampaignDetailPageProps) 
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12 font-manrope">
+    <div className="w-full flex flex-col gap-6 pb-12 font-manrope">
       {/* Feedback Banner */}
       {feedback && (
         <div className="w-full bg-[#dcfce7] border border-[#15803d]/20 text-[#15803d] px-4 py-2.5 rounded-[12px] text-[14px] font-bold flex items-center justify-between shadow-2xs animate-in fade-in">

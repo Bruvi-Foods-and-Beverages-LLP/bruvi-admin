@@ -1,0 +1,22 @@
+.search {
+  width: 100%;
+}
+
+.category {
+  width: 133px;
+}
+
+.station {
+  width: 120px;
+}
+
+.owner {
+  width: 114px;
+}
+
+@media (min-width: 768px) {
+  .search {
+    flex: 1 1 240px;
+    max-width: 340px;
+  }
+}

@@ -19,7 +19,10 @@ import {
   freezeStaffAdjustmentsThunk,
   setIsAdjustPointsOpen,
 } from "@/store/slices/loyalty-slice";
+import { useStoreScopes } from "@/lib/stores/store-scope";
 import type { LoyaltyTransactionItem } from "@/types/loyalty";
+
+const ALL = "all";
 
 /**
  * Points Transactions & Audit Ledger (Figma Node 474:247761 / A105)
@@ -29,12 +32,14 @@ import type { LoyaltyTransactionItem } from "@/types/loyalty";
 export function PointsTransactions() {
   const dispatch = useAppDispatch();
   const { transactionsData, isLoading } = useAppSelector((state) => state.loyalty);
+  const { stores } = useStoreScopes();
 
   // Filters state matching Figma 474:247834
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("All");
-  const [storeFilter, setStoreFilter] = useState("All 12");
-  const [actorFilter, setActorFilter] = useState("Anyone");
+  const [storeFilter, setStoreFilter] = useState(ALL);
+  const [actorFilter, setActorFilter] = useState(ALL);
+  const [freezeError, setFreezeError] = useState<string | null>(null);
   const [todayFilter, setTodayFilter] = useState(false);
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -59,24 +64,20 @@ export function PointsTransactions() {
     );
   }, [dispatch, page, pageSize, search, typeFilter, storeFilter, actorFilter, todayFilter, flaggedOnly]);
 
-  const rawItems = transactionsData?.items || [];
+  const rawItems = useMemo(() => transactionsData?.items ?? [], [transactionsData]);
 
   // Filter in-memory if backend didn't narrow them down
   const filteredItems = useMemo(() => {
     return rawItems.filter((item) => {
-      if (flaggedOnly && !item.isFlagged && item.actorName !== "Sameer K.") return false;
+      if (flaggedOnly && !item.isFlagged) return false;
       if (typeFilter !== "All") {
         if (typeFilter === "Earn" && item.eventType !== "EARNED_ORDER") return false;
         if (typeFilter === "Redeem" && item.eventType !== "REDEEMED") return false;
         if (typeFilter === "Adjust" && item.eventType !== "ADMIN_ADJUSTMENT") return false;
         if (typeFilter === "Expire" && item.eventType !== "EXPIRY") return false;
       }
-      if (storeFilter !== "All 12" && storeFilter !== "All" && storeFilter !== "all" && item.storeName !== storeFilter) return false;
-      if (actorFilter !== "Anyone") {
-        if (actorFilter === "Sameer K." && item.actorName !== "Sameer K.") return false;
-        if (actorFilter === "System" && !item.actorName?.startsWith("System")) return false;
-        if (actorFilter === "Customer" && !item.actorName?.startsWith("Customer")) return false;
-      }
+      if (storeFilter !== ALL && item.storeName !== storeFilter) return false;
+      if (actorFilter !== ALL && !item.actorName?.startsWith(actorFilter)) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         const matchName = item.customerName?.toLowerCase().includes(q);
@@ -90,6 +91,22 @@ export function PointsTransactions() {
   }, [rawItems, flaggedOnly, typeFilter, storeFilter, actorFilter, search]);
 
   const anomalyAlert = transactionsData?.anomalyAlert || null;
+
+  /** Staff who appear in the ledger, plus the System / Customer groups the backend writes. */
+  const knownActors = useMemo(() => {
+    const names = rawItems
+      .map((i) => i.actorName)
+      .filter((n): n is string => !!n && !n.startsWith("System") && !n.startsWith("Customer"));
+    // Keep the selected actor and the flagged one listed even when this page has none of their rows.
+    if (actorFilter !== ALL && actorFilter !== "System" && actorFilter !== "Customer") names.push(actorFilter);
+    const flaggedActor = anomalyAlert?.actor;
+    if (flaggedActor) names.push(flaggedActor);
+    return [...new Set(names)].sort();
+  }, [rawItems, actorFilter, anomalyAlert]);
+  const flaggedForActor = anomalyAlert
+    ? rawItems.filter((i) => i.isFlagged && i.actorName === anomalyAlert.actor)
+    : [];
+  const flaggedPoints = flaggedForActor.reduce((sum, i) => sum + Math.abs(i.points), 0);
   const totalCount = transactionsData?.total || rawItems.length;
   const [isAlertDismissed, setIsAlertDismissed] = useState(false);
   const [isFrozenState, setIsFrozenState] = useState(anomalyAlert?.isFrozen || false);
@@ -97,8 +114,8 @@ export function PointsTransactions() {
   const handleClearFilters = () => {
     setSearch("");
     setTypeFilter("All");
-    setStoreFilter("All 12");
-    setActorFilter("Anyone");
+    setStoreFilter(ALL);
+    setActorFilter(ALL);
     setTodayFilter(false);
     setFlaggedOnly(false);
     setPage(1);
@@ -106,21 +123,24 @@ export function PointsTransactions() {
 
   const handleConfirmFreeze = async () => {
     if (!anomalyAlert) return;
+    setFreezeError(null);
     try {
       await dispatch(
         freezeStaffAdjustmentsThunk({
           actorName: anomalyAlert.actor,
-          storeName: "Bandra",
-          reason: "Policy limit exceeded: 5 manual adjustments in 1 shift",
+          storeName: anomalyAlert.storeName ?? undefined,
+          reason: anomalyAlert.title,
         }),
       ).unwrap();
       setIsFrozenState(true);
       setIsFreezeModalOpen(false);
-      setFreezeSuccessMsg(`Adjustment permissions frozen for ${anomalyAlert.actor}. Audit opened.`);
+      setFreezeSuccessMsg(`Adjustment permissions frozen for ${anomalyAlert.actor}.`);
       setTimeout(() => setFreezeSuccessMsg(null), 5000);
-    } catch {
-      setIsFrozenState(true);
-      setIsFreezeModalOpen(false);
+    } catch (err) {
+      // Keep the modal open: nothing was frozen.
+      setFreezeError(
+        typeof err === "string" ? err : err instanceof Error ? err.message : "Could not freeze adjustment permissions",
+      );
     }
   };
 
@@ -288,11 +308,14 @@ export function PointsTransactions() {
               onChange={(e) => setStoreFilter(e.target.value)}
               className="h-9 px-3 pr-7 bg-white border border-[#bcc6d3] rounded-[12px] text-[14px] font-bold text-[#0f2340] appearance-none focus:outline-none cursor-pointer shadow-2xs"
             >
-              <option value="All 12">Store: All 12</option>
-              <option value="Bandra">Store: Bandra</option>
-              <option value="Indiranagar">Store: Indiranagar</option>
-              <option value="Koramangala">Store: Koramangala</option>
-              <option value="Lower Parel">Store: Lower Parel</option>
+              <option value={ALL}>Store: All{stores.length ? ` ${stores.length}` : ""}</option>
+              {[...stores]
+                .sort((x, y) => x.name.localeCompare(y.name))
+                .map((st) => (
+                  <option key={st.id} value={st.name}>
+                    Store: {st.name}
+                  </option>
+                ))}
             </select>
             <ChevronDown className="w-3.5 h-3.5 text-[#3f4b5e] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
@@ -304,8 +327,13 @@ export function PointsTransactions() {
               onChange={(e) => setActorFilter(e.target.value)}
               className="h-9 px-3 pr-7 bg-white border border-[#bcc6d3] rounded-[12px] text-[14px] font-bold text-[#0f2340] appearance-none focus:outline-none cursor-pointer shadow-2xs"
             >
-              <option value="Anyone">Actor: Anyone</option>
-              <option value="Sameer K.">Actor: Sameer K. (Flagged)</option>
+              <option value={ALL}>Actor: Anyone</option>
+              {knownActors.map((name) => (
+                <option key={name} value={name}>
+                  Actor: {name}
+                  {anomalyAlert?.actor === name ? " (Flagged)" : ""}
+                </option>
+              ))}
               <option value="System">Actor: System</option>
               <option value="Customer">Actor: Customer</option>
             </select>
@@ -329,8 +357,8 @@ export function PointsTransactions() {
           {/* Clear Link */}
           {(search ||
             typeFilter !== "All" ||
-            storeFilter !== "All 12" ||
-            actorFilter !== "Anyone" ||
+            storeFilter !== ALL ||
+            actorFilter !== ALL ||
             todayFilter ||
             flaggedOnly) && (
             <button
@@ -367,7 +395,7 @@ export function PointsTransactions() {
         {/* Table Rows (Figma 474:247877...474:247968, height 48px each) */}
         <div className="divide-y divide-[#dce2ea] overflow-x-auto scrollbar-none">
           {filteredItems.map((item) => {
-            const isFlagged = Boolean(item.isFlagged || item.actorName === "Sameer K.");
+            const isFlagged = Boolean(item.isFlagged);
             const isPositive = item.points > 0;
             const pointsStr = isPositive ? `+${item.points}` : `−${Math.abs(item.points)}`;
 
@@ -389,7 +417,7 @@ export function PointsTransactions() {
                     {item.customerName}
                   </span>
                   <span className="text-[12px] font-medium text-[#55647a] shrink-0">
-                    {item.customerCode || "CUST-104882"} · {item.customerTier || "Silver"}
+                    {[item.customerCode, item.customerTier].filter(Boolean).join(" · ") || "—"}
                   </span>
                 </div>
 
@@ -496,7 +524,10 @@ export function PointsTransactions() {
               </div>
               <button
                 type="button"
-                onClick={() => setIsFreezeModalOpen(false)}
+                onClick={() => {
+                  setIsFreezeModalOpen(false);
+                  setFreezeError(null);
+                }}
                 className="ml-auto text-gray-400 hover:text-gray-600"
               >
                 <X className="w-5 h-5" />
@@ -505,14 +536,29 @@ export function PointsTransactions() {
 
             <div className="space-y-3 text-[13px] text-[#3f4b5e] leading-relaxed">
               <div className="p-3.5 rounded-xl bg-[#fff5f5] border border-[#c0352b]/20 text-[#c0352b]">
-                <span className="font-bold">Staff flagged:</span> Sameer K. (Shift lead, Bandra)
+                <span className="font-bold">Staff flagged:</span> {anomalyAlert?.actor}
+                {anomalyAlert?.storeName ? ` (${anomalyAlert.storeName})` : ""}
                 <br />
-                <span className="font-bold">Violation trigger:</span> 5 manual point adjustments (+1,850 pts total) within 1 hour. Policy limit is 2 adjustments per staff per day.
+                <span className="font-bold">Violation trigger:</span> {anomalyAlert?.title}
+                {flaggedForActor.length > 0 && (
+                  <>
+                    {" "}· {flaggedForActor.length} flagged transaction{flaggedForActor.length === 1 ? "" : "s"} on this page (
+                    {flaggedPoints.toLocaleString("en-IN")} pts)
+                  </>
+                )}
               </div>
 
               <p>
-                Confirming this action will immediately revoke points adjustment permissions for <strong>Sameer K.</strong> at Bandra POS/Kiosk terminals and flag all 5 transactions for HQ financial audit.
+                Confirming this action will immediately revoke points adjustment permissions for{" "}
+                <strong>{anomalyAlert?.actor}</strong>
+                {anomalyAlert?.storeName ? ` at ${anomalyAlert.storeName}` : ""} and record the freeze for HQ audit.
               </p>
+
+              {freezeError && (
+                <div className="p-3 rounded-xl bg-[#fff5f5] border border-[#c0352b]/30 text-[#c0352b] font-bold">
+                  {freezeError}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-[#ebeff4]">

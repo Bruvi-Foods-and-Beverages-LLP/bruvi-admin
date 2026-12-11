@@ -6,6 +6,7 @@ export { CustomerFavouriteCard } from "./overview/customer-favourite-card";
 export { CustomerRecentActivityCard } from "./overview/customer-recent-activity-card";
 export { CustomerClubCard } from "./overview/customer-club-card";
 export { CustomerPreferencesCard } from "./overview/customer-preferences-card";
+export { CustomerCouponsCard } from "./overview/customer-coupons-card";
 export { CustomerLatestNoteCard } from "./overview/customer-latest-note-card";
 export { CustomerOrdersTab } from "./orders/customer-orders-tab";
 export { CustomerWalletTab } from "./wallet/customer-wallet-tab";

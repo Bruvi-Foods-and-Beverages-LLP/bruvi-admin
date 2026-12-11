@@ -2,13 +2,18 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowDown, ArrowUp, MoreVertical, Search } from "lucide-react";
+import { BruviIcon } from "@/components/icons";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
   fetchModifierGroups,
   selectModifierGroup,
   setModifierSearch,
 } from "@/store/slices/modifier-groups-slice";
+import { Button } from "@/components/ui/button";
+import { CardEmpty, CardError } from "@/components/ui/card-states";
+import type { ModifierGroupDetail } from "@/types/catalog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -20,8 +25,48 @@ import {
 } from "@/lib/catalog/modifier-groups";
 import { ModifierTypeIcon } from "./modifier-type-icon";
 
-const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_80px_96px_64px_160px] items-center gap-3 px-5";
+const ROW_GRID = "grid items-center gap-3 px-5";
+const ROW_COLUMNS = "grid-cols-[minmax(0,1fr)_80px_96px_64px_160px]";
+const ROW_COLUMNS_WITH_ACTIONS = "grid-cols-[minmax(0,1fr)_80px_96px_64px_112px_36px]";
+
+function ModifierRowActions({ groupName, onRemove }: { groupName: string; onRemove: () => void }) {
+  const popoverId = React.useId();
+  const popoverRef = React.useRef<HTMLSpanElement>(null);
+
+  return (
+    <span className="sticky right-0 z-10 flex h-full items-center justify-end bg-inherit" onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        className="p-1 rounded-[6px] text-[#55647A] hover:text-[#0F2340] hover:bg-[#ebeff4] transition-colors cursor-pointer"
+        aria-label={`Actions for ${groupName}`}
+        title={`Actions for ${groupName}`}
+        popoverTarget={popoverId}
+      >
+        <MoreVertical className="h-4 w-4" aria-hidden />
+      </button>
+      <span
+        ref={popoverRef}
+        id={popoverId}
+        popover="auto"
+        className="fixed rounded-[12px] border border-border bg-surface p-1 shadow-floating supports-[position-area:block-end]:m-0 supports-[position-area:block-end]:[position-area:block-end_span-inline-start] [position-try-fallbacks:flip-block]"
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="compact"
+          className="gap-2 px-3 text-error"
+          onClick={() => {
+            popoverRef.current?.hidePopover();
+            onRemove();
+          }}
+        >
+          <BruviIcon name="trash" size={16} aria-hidden />
+          Remove from product
+        </Button>
+      </span>
+    </span>
+  );
+}
 
 /**
  * Modifier groups table card (Figma 225:92024)
@@ -31,11 +76,41 @@ interface TableProps {
   reorder?: { ids: string[]; onMove: (index: number, by: -1 | 1) => void } | null;
 }
 
-export function ModifierGroupTable({ reorder = null }: TableProps) {
+export function ModifierGroupTable({ reorder }: TableProps) {
   const dispatch = useAppDispatch();
   const { groups, loading, error, search, selectedId } = useAppSelector(
     (s) => s.modifierGroups,
   );
+  return <ModifierGroupsTable
+    groups={groups} loading={loading} error={error} search={search} selectedId={selectedId}
+    onSearch={(value) => dispatch(setModifierSearch(value))}
+    onSelect={(id) => dispatch(selectModifierGroup(id))}
+    onRetry={() => void dispatch(fetchModifierGroups())}
+    hrefFor={(id) => `/catalog/customisation/${id}`} reorder={reorder}
+  />;
+}
+
+interface GroupsTableProps extends TableProps {
+  groups: ModifierGroupDetail[];
+  loading: boolean;
+  error?: string | null;
+  search: string;
+  selectedId: string | null;
+  onSearch: (value: string) => void;
+  onSelect: (id: string) => void;
+  onRetry: () => void;
+  hrefFor: (id: string) => string;
+  onRemove?: (group: ModifierGroupDetail) => void;
+  productScoped?: boolean;
+}
+
+export function ModifierGroupsTable({
+  groups, loading, error, search, selectedId, onSearch, onSelect, onRetry, hrefFor,
+  onRemove, productScoped = false, reorder = null,
+}: GroupsTableProps) {
+  const router = useRouter();
+  const showActions = Boolean(onRemove && !reorder);
+  const rowGrid = cn(ROW_GRID, showActions ? ROW_COLUMNS_WITH_ACTIONS : ROW_COLUMNS);
   const byId = new Map(groups.map((g) => [g.id, g]));
   const visible = reorder
     ? reorder.ids.map((id) => byId.get(id)).filter((g): g is (typeof groups)[number] => Boolean(g))
@@ -52,7 +127,7 @@ export function ModifierGroupTable({ reorder = null }: TableProps) {
               : `${groups.length} modifier ${groups.length === 1 ? "group" : "groups"}`}
           </h2>
           <p className="text-[12px] leading-4 font-medium text-text-secondary">
-            4 types: Choice · Level · Count · Text · products set their own defaults &amp; limits
+            {productScoped ? "Groups linked to this product" : "4 types: Choice · Level · Count · Text · products set their own defaults & limits"}
           </p>
         </div>
         <label className="flex h-9 w-full shrink-0 items-center gap-2 rounded-[12px] border border-border-strong bg-background-subtle px-[13px] sm:w-[212px]">
@@ -60,7 +135,7 @@ export function ModifierGroupTable({ reorder = null }: TableProps) {
           <input
             value={search}
             disabled={Boolean(reorder)}
-            onChange={(e) => dispatch(setModifierSearch(e.target.value))}
+            onChange={(e) => onSearch(e.target.value)}
             placeholder="Search groups or options"
             aria-label="Search groups or options"
             className="min-w-0 flex-1 bg-transparent text-[14px] leading-5 text-text outline-none placeholder:text-text-muted"
@@ -73,20 +148,21 @@ export function ModifierGroupTable({ reorder = null }: TableProps) {
           {/* Column header (Figma 225:92037) */}
           <div
             className={cn(
-              ROW_GRID,
+              rowGrid,
               "h-9 border-y border-border bg-background-subtle text-[12px] leading-4 font-bold tracking-[0.04em] text-text-secondary uppercase",
             )}
           >
             <span>Group · options</span>
             <span>Type</span>
             <span>Default</span>
-            <span className="text-right">Items</span>
+            <span className="text-right">{productScoped ? "Options" : "Items"}</span>
             <span>Status</span>
+            {showActions && <span className="sr-only">Actions</span>}
           </div>
 
           {loading && groups.length === 0 ? (
             Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className={cn(ROW_GRID, "h-12 border-b border-border")}>
+              <div key={i} className={cn(rowGrid, "h-12 border-b border-border")}>
                 <div className="flex flex-col gap-1">
                   <Skeleton className="h-4 w-28" />
                   <Skeleton className="h-3 w-44" />
@@ -98,50 +174,42 @@ export function ModifierGroupTable({ reorder = null }: TableProps) {
               </div>
             ))
           ) : error ? (
-            <div className="flex flex-col items-center gap-3 px-5 py-12 text-center">
-              <p className="text-[14px] leading-5 text-error">{error}</p>
-              <button
-                type="button"
-                onClick={() => dispatch(fetchModifierGroups())}
-                className="h-9 cursor-pointer rounded-[12px] border-[1.5px] border-border-input bg-surface px-[17.5px] text-[14px] font-bold text-text hover:bg-background-subtle"
-              >
-                Retry
-              </button>
-            </div>
+            <CardError title="Could not load modifier groups" message={error} onRetry={onRetry} />
           ) : visible.length === 0 ? (
-            <p className="px-5 py-12 text-center text-[14px] leading-5 text-text-muted">
-              {groups.length === 0
-                ? "No modifier groups yet."
-                : "No groups or options match your search."}
-            </p>
+            <CardEmpty icon="search" title={groups.length ? "No groups match your search" : "No modifier groups linked"} />
           ) : (
             visible.map((group, index) => {
               const status = groupStatus(group);
               const selected = group.id === selectedId;
+              const activate = () => {
+                if (productScoped) router.push(hrefFor(group.id));
+                else onSelect(group.id);
+              };
               return (
                 <div
                   key={group.id}
                   role="button"
                   tabIndex={0}
-                  onClick={() => dispatch(selectModifierGroup(group.id))}
+                  onClick={activate}
+                  onMouseEnter={productScoped ? () => onSelect(group.id) : undefined}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
+                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                       e.preventDefault();
-                      dispatch(selectModifierGroup(group.id));
+                      activate();
                     }
                   }}
                   aria-pressed={selected}
                   className={cn(
-                    ROW_GRID,
+                    rowGrid,
                     "h-12 w-full cursor-pointer border-b border-border text-left transition-colors last:border-b-0",
                     selected
                       ? "border-l-2 border-l-primary bg-surface-brand pl-[18px]"
-                      : "hover:bg-background-subtle",
+                      : "bg-surface hover:bg-background-subtle",
                   )}
                 >
                   <span className="flex min-w-0 flex-col">
                     <Link
-                      href={`/catalog/customisation/${group.id}`}
+                      href={hrefFor(group.id)}
                       onClick={(e) => e.stopPropagation()}
                       className="truncate text-[14px] leading-5 font-bold text-text hover:text-text-brand hover:underline"
                     >
@@ -159,7 +227,7 @@ export function ModifierGroupTable({ reorder = null }: TableProps) {
                     {defaultLabel(group)}
                   </span>
                   <span className="text-right text-[14px] leading-5 font-bold text-text-brand">
-                    {group.productCount ?? 0}
+                    {productScoped ? group.modifiers.length : group.productCount ?? 0}
                   </span>
                   {reorder ? (
                     <span className="flex gap-1" onClick={(e) => e.stopPropagation()}>
@@ -183,7 +251,7 @@ export function ModifierGroupTable({ reorder = null }: TableProps) {
                       </button>
                     </span>
                   ) : (
-                  <span className="flex">
+                  <span className="flex items-center gap-2">
                     <span
                       className={cn(
                         "inline-flex h-6 max-w-full items-center truncate rounded-[12px] px-2 text-[12px] leading-4 font-bold",
@@ -195,6 +263,9 @@ export function ModifierGroupTable({ reorder = null }: TableProps) {
                       {status.label}
                     </span>
                   </span>
+                  )}
+                  {onRemove && showActions && (
+                    <ModifierRowActions groupName={group.name} onRemove={() => onRemove(group)} />
                   )}
                 </div>
               );

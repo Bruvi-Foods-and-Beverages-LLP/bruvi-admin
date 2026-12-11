@@ -6,13 +6,6 @@ export type FinanceSectionTab =
   | "settlements"
   | "tax";
 
-export interface PaymentMixItem {
-  label: string;
-  percent: number;
-  amountInr: number;
-  colorClass: string;
-}
-
 export interface FinanceAttentionItem {
   id: string;
   title: string;
@@ -22,110 +15,288 @@ export interface FinanceAttentionItem {
   dotTone: "error" | "warning" | "primary";
 }
 
-export type PaymentAttemptStatus = "Captured" | "Failed" | "Refunded";
+export interface FinanceOverviewResponse {
+  date: string;
+  salesBridge: {
+    grossPaise: number;
+    discountsPaise: number;
+    refundsPaise: number;
+    netPaise: number;
+    ordersCount: number;
+    refundsCount: number;
+    failedRefundsCount: number;
+  };
+  paymentMix: Array<{
+    label: string;
+    amountPaise: number;
+    percent: number;
+  }>;
+  settlements: {
+    razorpayNextPaise: number;
+    pineLabsNextPaise: number;
+    receivedTodayPaise: number;
+    nextSettlementDate: string;
+  };
+  mtd: {
+    monthLabel: string;
+    prevMonthLabel: string;
+    mtdNetPaise: number;
+    prevDayNetPaise: number;
+    prevMonthNetPaise: number;
+    prevMonthDailyAvgPaise: number;
+  };
+  needsAttention: FinanceAttentionItem[];
+}
 
-export interface PaymentAttemptRow {
-  time: string;
+export type PaymentAttemptStatus =
+  | "CREATED"
+  | "PENDING"
+  | "CAPTURED"
+  | "FAILED"
+  | "EXPIRED"
+  | "CANCELLED"
+  | "REFUNDED";
+
+export interface FinancePaymentItem {
+  id: string;
+  createdAt: string;
   paymentId: string;
+  orderId: string;
   orderNumber: string;
-  store: string;
-  methodTitle: string;
-  methodDetail: string;
-  methodType: "UPI" | "Card" | "Wallet";
-  amountInr: number;
-  feeInr: number | null;
+  storeName: string;
+  method: "UPI" | "CARD" | "WALLET" | "NETBANKING";
+  provider: "RAZORPAY" | "PINE_LABS" | "WALLET" | "MOCK";
+  upiRrn: string | null;
+  cardLast4: string | null;
+  cardNetwork: string | null;
+  failureCode: string | null;
+  failureReason: string | null;
+  amountPaise: number;
+  feePaise: number | null;
   status: PaymentAttemptStatus;
-  gateway: "Razorpay" | "Pine Labs" | "BRUVI Wallet";
 }
 
-export type RefundStatus = "Initiated" | "Processed" | "Failed";
+export interface FinancePaymentsResponse {
+  date: string;
+  kpis: {
+    collectedPaise: number;
+    capturedCount: number;
+    refundedPaise: number;
+    refundsCount: number;
+    netPaise: number;
+    feesPaise: number;
+    razorpayFeesPaise: number;
+    walletFeesPaise: number;
+    totalAttempts: number;
+    failedCount: number;
+    failedRatePercent: number;
+    failedByMethod: {
+      upiPercent: number;
+      cardPercent: number;
+      walletPercent: number;
+    };
+  };
+  items: FinancePaymentItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+}
 
-export interface RefundRow {
+export type RefundStatus = "PENDING" | "PROCESSING" | "SUCCEEDED" | "FAILED";
+
+export interface FinanceRefundItem {
   id: string;
+  refundNumber: string;
+  orderId: string;
   orderNumber: string;
-  store: string;
+  storeName: string;
   reason: string;
-  amountInr: number;
-  destination: "UPI" | "Card" | "Wallet";
+  note: string | null;
+  amountPaise: number;
+  destination: "ORIGINAL" | "WALLET";
   status: RefundStatus;
-  approver: string;
-  slaTop: string;
-  slaBottom: string;
-  slaTone: "normal" | "success" | "error";
+  createdAt: string;
+  slaTargetMinutes: number;
 }
 
-export interface RefundApprovalItem {
+export interface FinanceRefundApprovalItem {
   id: string;
-  store: string;
-  subtitle: string;
-  requesterMeta: string;
-  amountInr: number;
+  requestNumber: string;
+  orderId: string;
+  orderNumber: string;
+  storeName: string;
+  reason: string;
+  note: string | null;
+  amountPaise: number;
+  destination: "ORIGINAL" | "WALLET";
+  slaDueAt: string;
+  createdAt: string;
 }
 
-export interface ReconciliationProviderRow {
+export interface FinanceRefundsResponse {
+  date: string;
+  summary: {
+    totalPaise: number;
+    totalCount: number;
+    processedPaise: number;
+    processedCount: number;
+    initiatedPaise: number;
+    initiatedCount: number;
+    failedPaise: number;
+    failedCount: number;
+  };
+  items: FinanceRefundItem[];
+  approvalQueue: FinanceRefundApprovalItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+}
+
+export interface FinanceReconciliationResponse {
+  businessDate: string;
+  summary: {
+    netSalesPaise: number;
+    feesAdjPaise: number;
+    expectedPaise: number;
+    settledPaise: number;
+    variancePaise: number;
+    matchedTxCount: number;
+    unmatchedTxCount: number;
+    allResolved: boolean;
+  };
+  providers: Array<{
+    id: string;
+    provider: string;
+    providerLabel: string;
+    subtitle: string;
+    utrNumber: string | null;
+    netSalesPaise: number;
+    feesAdjPaise: number;
+    expectedPaise: number;
+    settledPaise: number;
+    variancePaise: number;
+    matchedTxCount: number;
+    unmatchedTxCount: number;
+    status: "PENDING" | "MATCHED" | "VARIANCE" | "RESOLVED";
+  }>;
+  variances: Array<{
+    id: string;
+    batchId: string;
+    storeName: string;
+    orderNumber: string;
+    externalRef: string | null;
+    amountPaise: number;
+    ledgerStatus: string;
+    gatewayStatus: string;
+    status: "OPEN" | "RESOLVED";
+    createdAt: string;
+  }>;
+}
+
+export interface FinanceStoreShiftDetail {
   id: string;
-  provider: string;
-  subtitle: string;
-  netSalesInr: number;
-  feesAdjInr: number;
-  expectedInr: number;
-  settledInr: number;
-  varianceInr: number;
-  statusLabel: string;
-  isUnmatched: boolean;
-}
-
-export interface VarianceTraceItem {
-  id: string;
-  store: string;
-  amountInr: number;
-  orderRef: string;
-  ledgerStatusLabel: string;
-}
-
-export interface StoreShiftDetail {
   shiftName: string;
   closedBy: string;
+  verifiedBy: string | null;
   device: string;
-  expectedInr: number;
-  countedInr: number;
-  varianceInr: number;
+  expectedPaise: number;
+  countedPaise: number;
+  variancePaise: number;
   note: string;
+  status: string;
 }
 
-export interface StoreSettlementRow {
+export interface FinanceStoreSettlementItem {
   id: string;
+  outletId: string;
   storeName: string;
   storeCode: string;
-  city: "Bengaluru" | "Mumbai" | "NCR";
-  shiftsLabel?: string;
-  grossInr: number;
-  discountsInr: number;
-  refundsInr: number;
-  netInr: number;
-  cashExpectedInr: number;
-  cashCountedInr: number;
-  cardUpiInr: number;
-  varianceInr: number;
-  statusLabel: "Balanced" | "UPI refund" | "Cash short";
-  shifts?: StoreShiftDetail[];
+  city: string;
+  grossPaise: number;
+  discountsPaise: number;
+  refundsPaise: number;
+  netPaise: number;
+  cashExpectedPaise: number;
+  cashCountedPaise: number;
+  cardUpiPaise: number;
+  walletMealPaise: number;
+  variancePaise: number;
+  status: "OPEN" | "BALANCED" | "UPI_REFUND" | "CASH_SHORT" | "APPROVED";
+  shifts: FinanceStoreShiftDetail[];
 }
 
-export interface StateGstSummaryRow {
-  state: string;
-  storesCountLabel: string;
-  gstin: string;
-  taxableValueInr: number;
-  cgstInr: number;
-  sgstInr: number;
-  totalGstInr: number;
+export interface FinanceSettlementsResponse {
+  businessDate: string;
+  allApproved: boolean;
+  totals: {
+    grossPaise: number;
+    discountsPaise: number;
+    refundsPaise: number;
+    netPaise: number;
+    cashExpectedPaise: number;
+    cashCountedPaise: number;
+    cardUpiPaise: number;
+    walletMealPaise: number;
+    variancePaise: number;
+  };
+  liveShiftAlert: {
+    storeName: string;
+    shiftName: string;
+    closedBy: string;
+    expectedPaise: number;
+    countedPaise: number;
+    variancePaise: number;
+    note: string;
+  } | null;
+  items: FinanceStoreSettlementItem[];
 }
 
-export interface SacSummaryRow {
-  sac: string;
-  description: string;
-  type: "B2C" | "B2B";
-  qty: number;
-  taxableValueInr: number;
-  gst5Inr: number;
+export interface FinanceTaxReportResponse {
+  month: string;
+  periodMonth: string;
+  totals: {
+    taxablePaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    igstPaise: number;
+    totalGstPaise: number;
+    ordersCount: number;
+  };
+  byState: Array<{
+    state: string;
+    storesCount: number;
+    gstin: string;
+    taxablePaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    totalGstPaise: number;
+  }>;
+  bySac: Array<{
+    sac: string;
+    description: string;
+    type: "B2C" | "B2B";
+    qty: number;
+    taxablePaise: number;
+    gstPaise: number;
+  }>;
+  filings: Array<{
+    id: string;
+    periodMonth: string;
+    returnType: "GSTR1" | "GSTR3B";
+    dueDate: string;
+    status: "NOT_STARTED" | "DRAFT" | "FILED";
+    totalGstPaise: number;
+    filedAt: string | null;
+    arnNumber: string | null;
+  }>;
+  einvoices: {
+    selectedMonthTotal: number;
+    selectedMonthGenerated: number;
+    currentMonthTotal: number;
+    currentMonthGenerated: number;
+  };
 }

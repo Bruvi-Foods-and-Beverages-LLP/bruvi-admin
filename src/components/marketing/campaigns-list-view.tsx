@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CampaignTableItem, CampaignTableStatus } from "@/types/marketing";
-import { FALLBACK_CAMPAIGN_TABLE_ITEMS } from "@/lib/api/marketing";
+import { MarketingApi } from "@/lib/api/marketing";
+import { useAppSelector } from "@/store";
 import { Search, ChevronDown, Calendar, Check } from "lucide-react";
 
 /**
@@ -27,7 +28,9 @@ import { Search, ChevronDown, Calendar, Check } from "lucide-react";
  */
 export function CampaignsListView() {
   const router = useRouter();
-  const [items] = useState<CampaignTableItem[]>(FALLBACK_CAMPAIGN_TABLE_ITEMS);
+  const campaignsCount = useAppSelector((state) => state.marketing.campaignsList.length);
+  const [items, setItems] = useState<CampaignTableItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
   const [typeFilter, setTypeFilter] = useState<string>("All");
@@ -35,7 +38,24 @@ export function CampaignsListView() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
-  const totalCampaignsInCatalog = 42;
+
+  const loadCampaigns = useCallback(async () => {
+    setLoading(true);
+    try {
+      const rows = await MarketingApi.getTableCampaigns({ page: 1, limit: 50 });
+      setItems(Array.isArray(rows) ? rows : []);
+    } catch {
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCampaigns();
+  }, [loadCampaigns, campaignsCount]);
+
+  const totalCampaignsInCatalog = items.length;
 
   // Dropdown open states
   const [isStatusOpen, setIsStatusOpen] = useState(false);
@@ -447,17 +467,24 @@ export function CampaignsListView() {
             {/* Table Data Rows (Figma 474:241859, 1134x56px each, gap: 16px, px-5) */}
             <div className="divide-y divide-[#dce2ea]">
               {paginatedItems.length === 0 ? (
-                <div className="py-12 text-center">
-                  <p className="text-[14px] text-[#55647a] font-manrope font-medium">
-                    No campaigns match the selected filters.
+                <div className="py-12 text-center space-y-1">
+                  <p className="text-[14px] text-[#0f2340] font-manrope font-bold">
+                    {items.length === 0 ? "No data record" : "No matching campaigns"}
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="mt-2 text-[14px] font-bold text-[#1c3a66] hover:underline cursor-pointer font-manrope"
-                  >
-                    Clear filters
-                  </button>
+                  <p className="text-[13px] text-[#55647a] font-manrope font-medium">
+                    {items.length === 0
+                      ? "No campaigns have been created yet."
+                      : "No campaigns match the selected filters."}
+                  </p>
+                  {items.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearFilters}
+                      className="mt-2 text-[14px] font-bold text-[#1c3a66] hover:underline cursor-pointer font-manrope"
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 </div>
               ) : (
                 paginatedItems.map((item) => {

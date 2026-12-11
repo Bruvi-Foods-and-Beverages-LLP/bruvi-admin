@@ -1,5 +1,5 @@
-import { NewPrepView } from "@/components/recipes/prep/new-prep-view";
+import { PrepEditorView } from "@/components/recipes/prep/prep-editor-view";
 
 export default function NewPrepRecipePage() {
-  return <NewPrepView />;
+  return <PrepEditorView />;
 }

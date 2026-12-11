@@ -1,155 +1,154 @@
 "use client";
 
+import { SlideOverDrawer } from "@/components/ui/slide-over-drawer";
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
-import Link from "next/link";
-import { Loader2, ArrowLeft, CheckCircle2 } from "lucide-react";
-import { RecipesApi } from "@/lib/api/recipes";
-import { RecipeVersionComparison } from "@/types/recipes";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { CheckCircle2 } from "lucide-react";
+import { RecipePageSkeleton } from "@/components/recipes/recipe-page-skeleton";
+import { RecipesApi, recipeApiError } from "@/lib/api/recipes";
+import type { PublishRecipePayload } from "@/lib/api/recipes";
+import { useRecipeComparison, useRecipeMutation, useRecipeOptionsQuery } from "@/lib/recipes/queries";
+import { withNotified } from "@/lib/recipes/format";
 import { VersionComparisonHeader } from "@/components/recipes/versions/version-comparison-header";
 import { VersionReasonCard } from "@/components/recipes/versions/version-reason-card";
 import { VersionSideBySideTable } from "@/components/recipes/versions/version-side-by-side-table";
 import { VersionRolloutCard } from "@/components/recipes/versions/version-rollout-card";
 import { VersionApprovalsCard } from "@/components/recipes/versions/version-approvals-card";
-import { PublishConfirmModal } from "@/components/recipes/versions/publish-confirm-modal";
+import {
+  PublishConfirmModal,
+  type PublishConfirmPayload,
+} from "@/components/recipes/versions/publish-confirm-modal";
 
 /**
- * Enterprise Recipe Version Control & Diff Review Page (Figma Frame 474:230307)
- * 100% token conformance with master ERP specification:
- * - 1136px grid, 24px vertical rhythm
- * - v5 draft vs v4 live formulation diffing
- * - Warm highlighted ingredient alterations and delta cost calculations
- * - Multi-stage pilot rollout plan
- * - Multi-stakeholder approval governance
+ * Recipe Version Comparison & Sign-off (Figma Frame 474:230307)
+ * Draft (or pilot) vs live diff, sign-offs by the signed-in admin, and publish to pilot stores.
  */
 export default function RecipeVersionsPage() {
   const params = useParams();
   const router = useRouter();
-  const recipeId = (params?.id as string) || "rec_salted_cream_cold_brew";
+  const searchParams = useSearchParams();
+  const recipeId = params?.id as string;
+  const draftVersionId = searchParams.get("version") ?? undefined;
 
-  const [comparison, setComparison] =
-    React.useState<RecipeVersionComparison | null>(null);
-  const [isLoading, setIsLoading] = React.useState<boolean>(true);
+  const comparisonQuery = useRecipeComparison(recipeId, draftVersionId);
+  const optionsQuery = useRecipeOptionsQuery();
+  const comparison = comparisonQuery.data ?? null;
+  const outlets = optionsQuery.data?.outlets ?? [];
+  const isLoading = comparisonQuery.isPending;
+  const loadError = comparisonQuery.error
+    ? recipeApiError(comparisonQuery.error, "Could not load the version comparison.")
+    : null;
   const [notification, setNotification] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
   const [isPublishModalOpen, setIsPublishModalOpen] = React.useState<boolean>(false);
-  const [isPublishing, setIsPublishing] = React.useState<boolean>(false);
+  const [publishError, setPublishError] = React.useState<string | null>(null);
+  const [isRequestOpen, setIsRequestOpen] = React.useState<boolean>(false);
+  const [requestComment, setRequestComment] = React.useState<string>("");
 
-  React.useEffect(() => {
-    let isMounted = true;
-    setIsLoading(true);
-
-    RecipesApi.getRecipeVersionComparison(recipeId)
-      .then((data) => {
-        if (isMounted && data) {
-          setComparison(data);
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to load recipe version comparison:", err);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [recipeId]);
+  const versionId = comparison?.draftVersionId ?? "";
+  const approve = useRecipeMutation(recipeId, () => RecipesApi.approveVersion(recipeId, versionId));
+  const requestChanges = useRecipeMutation(recipeId, (comment: string) =>
+    RecipesApi.requestChanges(recipeId, versionId, comment)
+  );
+  const publish = useRecipeMutation(recipeId, (payload: PublishRecipePayload) =>
+    RecipesApi.publishVersion(recipeId, versionId, payload)
+  );
+  const isBusy = approve.isPending || requestChanges.isPending || publish.isPending;
 
   const showNotification = (msg: string) => {
     setNotification(msg);
     setTimeout(() => setNotification(null), 3500);
   };
 
-  const handleOpenPublishModal = () => {
-    setIsPublishModalOpen(true);
+  /** Records the sign-off; with `thenPublish`, opens the publish confirmation (A033) once it is publishable. */
+  const handleApprove = async (thenPublish = false) => {
+    if (!comparison) return;
+    setActionError(null);
+    try {
+      const res = await approve.mutateAsync(undefined);
+      showNotification(res.message);
+      // The mutation already invalidated this comparison; read the refreshed one to decide.
+      const next = (await comparisonQuery.refetch()).data;
+      if (thenPublish && next?.canPublish) {
+        setPublishError(null);
+        setIsPublishModalOpen(true);
+      }
+    } catch (err) {
+      setActionError(recipeApiError(err, "Could not record your sign-off."));
+    }
   };
 
-  const handleConfirmPublish = async () => {
-    if (!comparison) return;
-    setIsPublishing(true);
-
+  const handleRequestChanges = async () => {
+    const comment = requestComment.trim();
+    if (!comparison || !comment) return;
+    setActionError(null);
     try {
-      await RecipesApi.publishVersion(
-        comparison.recipeId || recipeId,
-        "c0000001-0000-0000-0000-000000000005",
-        {
-          target: "PILOT",
-          notifyBaristas: true,
-        }
-      );
-      await RecipesApi.approveVersion(
-        comparison.recipeId || recipeId,
-        "c0000001-0000-0000-0000-000000000005",
-        {
-          approverName: "Kavya R.",
-          approverRole: "Head of Operations & Training",
-          status: "APPROVED",
-        }
+      await requestChanges.mutateAsync(comment);
+      showNotification("Changes requested");
+      setIsRequestOpen(false);
+      setRequestComment("");
+    } catch (err) {
+      setActionError(recipeApiError(err, "Could not send your request."));
+    }
+  };
+
+  const handleConfirmPublish = async (payload: PublishConfirmPayload) => {
+    if (!comparison) return;
+    setPublishError(null);
+    try {
+      const res = await publish.mutateAsync({
+        target: payload.target,
+        outletIds: payload.target === "PILOT" ? payload.outletIds : undefined,
+        pilotDays: payload.pilotDays,
+        effectiveFrom: payload.effectiveFrom,
+        notifyBaristas: payload.notifyBaristas,
+      });
+      setIsPublishModalOpen(false);
+      showNotification(withNotified(res.message, res.notifiedCount));
+      // A pilot is tracked on Pilot results; a network launch is simply live on the recipe page.
+      router.push(
+        payload.target === "PILOT" ? `/recipes/${comparison.recipeId}/pilot` : `/recipes/${comparison.recipeId}`
       );
     } catch (err) {
-      console.warn("Live publish API error (using UI optimistic update):", err);
+      setPublishError(recipeApiError(err, "Could not publish this version."));
     }
-
-    setComparison((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        statusBadge: "Approved · Pilot Ready",
-        approvals: {
-          ...prev.approvals,
-          items: prev.approvals.items.map((item) =>
-            item.isCurrentUser
-              ? {
-                  ...item,
-                  status: "APPROVED",
-                  dateText: `Approved Today, ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-                }
-              : item
-          ),
-        },
-      };
-    });
-
-    setIsPublishing(false);
-    setIsPublishModalOpen(false);
-    showNotification(
-      "v5 draft successfully published to 2 pilot stores (Indiranagar & Koramangala)!"
-    );
   };
-
-  if (isLoading) {
-    return (
-      <div className="w-full max-w-[1136px] mx-auto min-h-[400px] flex flex-col items-center justify-center gap-3 select-none">
-        <Loader2 className="w-8 h-8 text-primary animate-spin" />
-        <span className="text-body-s text-text-secondary">
-          Loading version comparison diff & approval log...
-        </span>
-      </div>
-    );
-  }
 
   if (!comparison) {
     return (
-      <div className="w-full max-w-[1136px] mx-auto min-h-[400px] flex flex-col items-center justify-center gap-4 text-center select-none">
-        <h2 className="text-heading-s text-text">Version history not found</h2>
-        <p className="text-body-s text-text-secondary max-w-md">
-          Unable to locate version diff specifications for this recipe.
-        </p>
-        <Link
-          href={`/recipes/${recipeId}`}
-          className="h-9 px-4 rounded-[12px] bg-primary text-text-inverse text-label inline-flex items-center gap-2 transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to recipe</span>
-        </Link>
-      </div>
+      <RecipePageSkeleton
+        backHref={`/recipes/${recipeId}`}
+        backLabel="Back to recipe"
+        error={isLoading ? null : comparisonQuery.error ? loadError : null}
+        onRetry={() => void comparisonQuery.refetch()}
+        empty={
+          !isLoading && !comparisonQuery.error
+            ? { icon: "file", title: "Nothing to compare", description: "This recipe has no draft or pilot version." }
+            : undefined
+        }
+      />
     );
   }
 
+  const versionLabel = `v${comparison.draftVersionNumber}`;
+  const liveLabel = comparison.liveVersionNumber ? `v${comparison.liveVersionNumber}` : null;
+  const side = comparison.sideBySide;
+  const publishChanges = [
+    ...side.diffItems
+      .filter((d) => d.isChanged)
+      .map((d) => ({ id: d.id, label: d.name, value: `${d.v4LiveQty} → ${d.v5DraftQty}` })),
+    {
+      id: "cost",
+      label: "Cost · margin",
+      value: liveLabel
+        ? `₹${side.v4CostPerServe.toFixed(2)} → ₹${side.v5CostPerServe.toFixed(2)} · ${side.v4Margin.toFixed(1)}% → ${side.v5Margin.toFixed(1)}%`
+        : `₹${side.v5CostPerServe.toFixed(2)} · ${side.v5Margin.toFixed(1)}%`,
+      highlight: true,
+    },
+  ];
+
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12 select-none">
-      {/* Toast Notification Banner */}
+    <div className="w-full flex flex-col gap-6 pb-12 select-none">
       {notification && (
         <div className="fixed top-20 right-8 z-50 bg-primary text-white text-caption-bold px-4 py-3 rounded-[12px] shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
           <CheckCircle2 className="w-4 h-4 text-[#7FD3A2] shrink-0" />
@@ -157,20 +156,25 @@ export default function RecipeVersionsPage() {
         </div>
       )}
 
-      {/* 1. Header (Figma Frame 474:230347) */}
       <VersionComparisonHeader
         comparison={comparison}
-        onEditDraft={() =>
-          showNotification("Opening formulation editor for v5 candidate draft")
-        }
-        onApprovePublish={handleOpenPublishModal}
+        onEditDraft={() => router.push(`/recipes/${comparison.recipeId}/edit`)}
+        onApprove={() => handleApprove(true)}
+        onPublish={() => {
+          setPublishError(null);
+          setIsPublishModalOpen(true);
+        }}
+        isBusy={isBusy}
       />
 
-      {/* 2. Two-Column Split Layout (Figma Frame 474:230359) */}
+      {actionError && (
+        <div className="rounded-[12px] bg-error-surface text-error text-body-s px-4 py-3" role="alert">
+          {actionError}
+        </div>
+      )}
+
       <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left Column: Reason for Change & Diff Table (Figma Frame 474:230360 - 720px / 8 cols) */}
         <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
-          {/* Card A: Reason for change (Figma Frame 474:230361) */}
           <VersionReasonCard
             title={comparison.reasonForChange.title}
             description={comparison.reasonForChange.description}
@@ -178,57 +182,93 @@ export default function RecipeVersionsPage() {
             maxSweetness={comparison.reasonForChange.maxSweetness}
           />
 
-          {/* Card B: Side-by-side Diff Table (Figma Frame 474:230376) */}
           <VersionSideBySideTable
-            sizeTitle={comparison.sideBySide.sizeTitle}
-            subtitle={comparison.sideBySide.subtitle}
-            diffItems={comparison.sideBySide.diffItems}
-            v4CostPerServe={comparison.sideBySide.v4CostPerServe}
-            v5CostPerServe={comparison.sideBySide.v5CostPerServe}
-            deltaCostPerServe={comparison.sideBySide.deltaCostPerServe}
-            v4Margin={comparison.sideBySide.v4Margin}
-            v5Margin={comparison.sideBySide.v5Margin}
-            deltaMarginPt={comparison.sideBySide.deltaMarginPt}
-            menuPrice={comparison.sideBySide.menuPrice}
+            sizeTitle={side.sizeTitle}
+            subtitle={side.subtitle}
+            diffItems={side.diffItems}
+            v4CostPerServe={side.v4CostPerServe}
+            v5CostPerServe={side.v5CostPerServe}
+            deltaCostPerServe={side.deltaCostPerServe}
+            v4Margin={side.v4Margin}
+            v5Margin={side.v5Margin}
+            deltaMarginPt={side.deltaMarginPt}
+            menuPrice={side.menuPrice}
+            baseLabel={liveLabel ? `${liveLabel.toUpperCase()} Live` : null}
+            nextLabel={`${versionLabel.toUpperCase()} ${comparison.draftStatus === "PILOT" ? "Pilot" : "Draft"}`}
           />
         </div>
 
-        {/* Right Column: Rollout Plan & Approvals (Figma Frame 474:230443 - 400px / 4 cols) */}
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
-          {/* Card C: Rollout plan timeline (Figma Frame 474:230444) */}
           <VersionRolloutCard
             title={comparison.rolloutPlan.title}
             subtitle={comparison.rolloutPlan.subtitle}
             steps={comparison.rolloutPlan.steps}
           />
 
-          {/* Card D: Approvals & governance (Figma Frame 474:230472) */}
           <VersionApprovalsCard
             title={comparison.approvals.title}
             items={comparison.approvals.items}
             methodNotice={comparison.approvals.methodNotice}
-            onRequestChanges={() =>
-              showNotification("Change request feedback dispatched to Tran L. (Bev R&D)")
-            }
-            onApprove={handleOpenPublishModal}
+            versionLabel={versionLabel}
+            canApprove={comparison.canApprove}
+            isBusy={isBusy}
+            onRequestChanges={() => setIsRequestOpen(true)}
+            onApprove={() => handleApprove()}
           />
         </div>
       </div>
 
-      {/* 3. Publish Confirmation Modal (Figma Frame 474:230835 / A033) */}
       <PublishConfirmModal
         isOpen={isPublishModalOpen}
         onClose={() => setIsPublishModalOpen(false)}
         onConfirm={handleConfirmPublish}
         recipeName={comparison.recipeName}
-        versionLabel="v5"
-        pilotStoresCount={2}
-        stores={["Indiranagar · BLR-IND", "Koramangala"]}
-        effectiveDate="Mon 5 Oct at opening"
-        reviewDate="Mon 12 Oct"
-        baristasCount={9}
-        isPublishing={isPublishing}
+        versionLabel={versionLabel}
+        liveVersionLabel={liveLabel}
+        outlets={outlets}
+        changes={publishChanges}
+        launch={comparison.launch}
+        isPublishing={isBusy}
+        errorMessage={publishError}
       />
+
+      <SlideOverDrawer
+        open={isRequestOpen}
+        onClose={isBusy ? () => {} : () => setIsRequestOpen(false)}
+        overline={comparison.recipeName}
+        title={`Request changes to ${versionLabel}`}
+        subtitle="The draft goes back to its author with your comment. Nothing changes in stores."
+        widthClassName="max-w-[520px]"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsRequestOpen(false)}
+              disabled={isBusy}
+              className="h-10 px-5 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label font-bold transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestChanges}
+              disabled={isBusy || !requestComment.trim()}
+              className="h-10 px-5 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isBusy ? "Sending…" : "Request changes"}
+            </button>
+          </>
+        }
+      >
+        <textarea
+          value={requestComment}
+          onChange={(e) => setRequestComment(e.target.value)}
+          rows={4}
+          aria-label="What needs to change"
+          placeholder="What needs to change before you can approve?"
+          className="w-full rounded-[12px] border border-border-input bg-surface p-3 text-body-s text-text"
+        />
+      </SlideOverDrawer>
     </div>
   );
 }

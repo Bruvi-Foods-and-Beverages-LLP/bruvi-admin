@@ -79,7 +79,7 @@ export function Sidebar() {
     const active = isItemActive(item.href);
 
     // Dynamic RBAC gating
-    if (!canAccessNavItem(item, hasPermission)) {
+    if (!canAccessNavItem(item, hasPermission, user?.role)) {
       return null;
     }
     const showLiveDot = item.liveIndicator === "support" && unresolvedChats > 0;
@@ -187,7 +187,7 @@ export function Sidebar() {
           {SIDEBAR_NAV_SECTIONS.map((section) => {
             // Check if section has at least one visible item based on RBAC permissions
             const hasVisibleItems = section.items.some((item) =>
-              canAccessNavItem(item, hasPermission)
+              canAccessNavItem(item, hasPermission, user?.role)
             );
             if (!hasVisibleItems) return null;
 

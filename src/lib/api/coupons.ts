@@ -32,6 +32,7 @@ export interface CouponInput {
   budget: number | null;
   budgetAlertPct: number;
   outletIds: string[] | null;
+  targetCustomerId?: string | null;
   stackWithLoyalty: boolean;
   stackWithClub: boolean;
   isActive: boolean;
@@ -134,9 +135,9 @@ const base = "/admin/coupons";
 export const CouponsApi = {
   summary: () => apiClient.get<CouponSummary>(`${base}/summary`),
   options: () => apiClient.get<CouponOptions>(`${base}/options`),
-  list: (p: { q?: string; status: CouponStatusFilter; page: number; limit: number }) =>
+  list: (p: { q?: string; status: CouponStatusFilter; customerId?: string; page: number; limit: number }) =>
     apiClient.get<Paged<CouponListItem>>(base, {
-      params: { q: p.q || undefined, status: p.status, page: p.page, limit: p.limit },
+      params: { q: p.q || undefined, status: p.status, customerId: p.customerId || undefined, page: p.page, limit: p.limit },
     }),
   get: (id: string) => apiClient.get<AdminCoupon>(`${base}/${encodeURIComponent(id)}`),
   analytics: (id: string) => apiClient.get<CouponAnalytics>(`${base}/${encodeURIComponent(id)}/analytics`),
@@ -173,6 +174,7 @@ export const EMPTY_COUPON: CouponInput = {
   budget: null,
   budgetAlertPct: 80,
   outletIds: null,
+  targetCustomerId: null,
   stackWithLoyalty: true,
   stackWithClub: true,
   isActive: true,

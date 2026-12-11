@@ -7,7 +7,6 @@ import { RecipeDetailItem } from "@/types/recipes";
 
 interface RecipeDetailHeaderProps {
   recipe: RecipeDetailItem;
-  onOpenVersionHistory?: () => void;
   onCreateNewVersion?: () => void;
   onArchiveClick?: () => void;
 }
@@ -19,10 +18,12 @@ interface RecipeDetailHeaderProps {
  */
 export function RecipeDetailHeader({
   recipe,
-  onOpenVersionHistory,
   onCreateNewVersion,
   onArchiveClick,
 }: RecipeDetailHeaderProps) {
+  // A first version that is still awaiting approval: the shown version *is* the pending draft.
+  const isOnlyDraft = Boolean(recipe.draftVersionId) && recipe.draftVersionId === recipe.versionId;
+
   return (
     <div className="w-full flex flex-col md:flex-row md:items-end justify-between gap-4">
       {/* Left: Breadcrumbs + Title + Status Badges */}
@@ -45,23 +46,43 @@ export function RecipeDetailHeader({
             {recipe.name}
           </h1>
 
-          {/* Live Status Badge */}
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-pill bg-success-surface text-success text-caption-bold">
-            {recipe.statusLabel || `${recipe.version} · Live in ${recipe.liveStoresCount || 12} stores`}
+          {/* Version Status Badge (a pending first version shows only the draft badge below) */}
+          {!isOnlyDraft && (
+          <span
+            className={
+              recipe.status === "LIVE"
+                ? "inline-flex items-center px-2.5 py-0.5 rounded-pill bg-success-surface text-success text-caption-bold"
+                : "inline-flex items-center px-2.5 py-0.5 rounded-pill bg-gray-100 text-text-secondary text-caption-bold"
+            }
+          >
+            {recipe.status === "LIVE"
+              ? `v${recipe.versionNumber} · Live in ${recipe.liveStoresCount} stores`
+              : recipe.statusLabel}
           </span>
+          )}
 
-          {/* Draft Pending Badge */}
-          {recipe.draftVersionLabel && (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-pill bg-warning-surface text-warning text-caption-bold">
-              {recipe.draftVersionLabel}
+          {recipe.isArchived && (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-pill bg-gray-100 text-text-secondary text-caption-bold">
+              Archived
             </span>
+          )}
+
+          {/* Draft Pending Badge → opens the comparison & sign-off page */}
+          {recipe.draftVersionLabel && recipe.draftVersionId && (
+            <Link
+              href={`/recipes/${recipe.id}/versions?version=${encodeURIComponent(recipe.draftVersionId)}`}
+              title="Review, approve and publish this version"
+              className="inline-flex items-center px-2.5 py-0.5 rounded-pill bg-warning-surface text-warning text-caption-bold hover:underline"
+            >
+              {recipe.draftVersionLabel}
+            </Link>
           )}
         </div>
       </div>
 
       {/* Right: Actions (Figma Frame 474:230019) */}
       <div className="flex flex-wrap items-center gap-2 shrink-0">
-        {onArchiveClick && (
+        {onArchiveClick && !recipe.isArchived && (
           <button
             type="button"
             onClick={onArchiveClick}
@@ -72,6 +93,7 @@ export function RecipeDetailHeader({
           </button>
         )}
 
+        {recipe.pilotVersionId && (
         <Link
           href={`/recipes/${recipe.id}/pilot`}
           className="h-9 px-3.5 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label inline-flex items-center gap-1.5 transition-colors cursor-pointer select-none"
@@ -79,6 +101,7 @@ export function RecipeDetailHeader({
           <FlaskConical className="w-4 h-4 text-text-secondary" />
           <span>Pilot results</span>
         </Link>
+        )}
 
         <Link
           href={`/recipes/${recipe.id}/history`}
@@ -88,14 +111,16 @@ export function RecipeDetailHeader({
           <span>Version history</span>
         </Link>
 
+        {!recipe.isArchived && (
         <button
           type="button"
           onClick={onCreateNewVersion}
           className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label inline-flex items-center gap-2 transition-colors cursor-pointer select-none shadow-2xs"
         >
           <Plus className="w-4 h-4" />
-          <span>Create new version</span>
+          <span>{recipe.draftVersionId ? "Edit open draft" : "Create new version"}</span>
         </button>
+        )}
       </div>
     </div>
   );

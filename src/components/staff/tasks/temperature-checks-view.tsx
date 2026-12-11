@@ -91,7 +91,7 @@ export function TemperatureChecksView() {
 
   if (loading || (!data && !loadError)) {
     return (
-      <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+      <div className="w-full flex flex-col gap-6 pb-10">
         <Skeleton className="h-16 w-full rounded-[16px]" />
         <Skeleton className="h-96 w-full rounded-[16px]" />
       </div>
@@ -100,7 +100,7 @@ export function TemperatureChecksView() {
 
   if (!data) {
     return (
-      <div className="flex flex-col gap-4 w-full max-w-[1136px] mx-auto pb-10">
+      <div className="w-full flex flex-col gap-4 pb-10">
         <div className="rounded-[12px] bg-error-surface px-4 py-3 text-[13px] text-error">{loadError}</div>
         <Button type="button" variant="workspace" onClick={() => void load(selectedStoreId)} className="self-start">
           Try again
@@ -158,7 +158,7 @@ export function TemperatureChecksView() {
   const shownTimes = editingTimes && draft ? [...new Set([...TIME_OPTIONS, ...draft.times])].sort() : (rule?.times ?? []);
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       {/* Header matching A147.2 */}
       <div className="w-full flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
         <div className="flex flex-col gap-1">

@@ -164,7 +164,7 @@ export function ShiftsManagementView() {
 
   if (loadError && !rota) {
     return (
-      <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+      <div className="w-full flex flex-col gap-5 pb-10">
         <StaffModuleHeader overline="Staff / Shifts" title="Shift management" />
         <StaffTabBar active="shifts" />
         <Card className="rounded-[16px] p-6">
@@ -179,7 +179,7 @@ export function ShiftsManagementView() {
 
   if (stores && stores.length === 0) {
     return (
-      <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+      <div className="w-full flex flex-col gap-5 pb-10">
         <StaffModuleHeader overline="Staff / Shifts" title="Shift management" />
         <StaffTabBar active="shifts" />
         <Card className="rounded-[16px] p-6 text-body-s text-text-secondary">You are not assigned to any store yet.</Card>
@@ -198,7 +198,7 @@ export function ShiftsManagementView() {
   const nowIndex = coverage?.hours.findIndex((h) => h.isNow) ?? -1;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+    <div className="w-full flex flex-col gap-5 pb-10">
       <StaffModuleHeader
         overline={`Staff / Shifts${rota ? ` / ${rota.store.name}` : ""}`}
         title="Shift management"

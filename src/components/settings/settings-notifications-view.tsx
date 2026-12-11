@@ -6,197 +6,276 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField, FormInput } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ModuleEmptyState } from "@/components/feedback/module-state";
+import { apiClient, ApiClientError } from "@/lib/api/client";
+import { useWorkspaceSettingsQuery } from "@/lib/settings/use-workspace-settings";
 import { WordmarkIcon } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
 
-type ChannelKey = "push" | "sms" | "whatsapp" | "email";
+const CHANNELS = ["push", "sms", "whatsapp", "email"] as const;
+type Channel = (typeof CHANNELS)[number];
+const CHANNEL_LABEL: Record<Channel, string> = {
+  push: "Push",
+  sms: "SMS",
+  whatsapp: "WhatsApp",
+  email: "Email",
+};
 
-interface NotificationEventRow {
-  id: string;
-  group: "CUSTOMERS" | "STAFF & OPS ALERTS";
+const TEMPLATE_VARS = {
+  "order.accepted": ["orderNumber", "storeName"],
+  "order.ready_pickup": ["orderNumber", "storeName", "displayCode"],
+  "order.refunded": ["orderNumber", "amount"],
+} as const;
+type TemplateKey = keyof typeof TEMPLATE_VARS;
+
+interface Template {
+  event_key: TemplateKey;
+  version: number;
   title: string;
+  body: string;
+  sent_today: number;
+}
+type TemplateEdit = Pick<Template, "event_key" | "version" | "title" | "body">;
+
+interface ChannelRow extends Record<Channel, boolean> {
+  key: string;
+  audience: "CUSTOMERS" | "STAFF_OPS";
+  label: string;
   subtitle: string;
-  channels: Record<ChannelKey, boolean>;
-  templateVersion: string;
-  sentToday: number;
-  templateTitle: string;
-  templateBody: string;
+  template_event_key: TemplateKey | null;
+  revision: number;
+  status: "live" | "n/a";
+}
+type ChannelEdit = Pick<ChannelRow, "key" | "revision" | Channel>;
+
+interface QuietHours {
+  enabled: boolean;
+  start: string;
+  end: string;
 }
 
-const INITIAL_EVENTS: NotificationEventRow[] = [
-  {
-    id: "order-accepted",
-    group: "CUSTOMERS",
-    title: "Order accepted",
-    subtitle: "App & QR orders",
-    channels: { push: true, sms: false, whatsapp: false, email: false },
-    templateVersion: "Template v2",
-    sentToday: 618,
-    templateTitle: "We're brewing your order",
-    templateBody: "{order_no} is confirmed at BRUVI {store}. Ready in about 5 min.",
-  },
-  {
-    id: "order-ready",
-    group: "CUSTOMERS",
-    title: "Order ready",
-    subtitle: "Pick up notification",
-    channels: { push: true, sms: true, whatsapp: true, email: false },
-    templateVersion: "Template v3",
-    sentToday: 412,
-    templateTitle: "Your order is ready",
-    templateBody: "{order_no} is ready at BRUVI {store}.\nPick it up at the counter.",
-  },
-  {
-    id: "order-delayed",
-    group: "CUSTOMERS",
-    title: "Order delayed",
-    subtitle: "10+ min past promise",
-    channels: { push: true, sms: true, whatsapp: false, email: false },
-    templateVersion: "Template v1",
-    sentToday: 19,
-    templateTitle: "Taking a couple more minutes",
-    templateBody: "{first_name}, {order_no} at BRUVI {store} is finishing up now.",
-  },
-  {
-    id: "refund-issued",
-    group: "CUSTOMERS",
-    title: "Refund issued",
-    subtitle: "Includes RF reference",
-    channels: { push: true, sms: true, whatsapp: true, email: true },
-    templateVersion: "Template v2",
-    sentToday: 14,
-    templateTitle: "Refund processed",
-    templateBody: "Refund for {order_no} at BRUVI {store} has been initiated.",
-  },
-  {
-    id: "kds-offline",
-    group: "STAFF & OPS ALERTS",
-    title: "KDS offline",
-    subtitle: "After 2 min · mgr + HQ",
-    channels: { push: true, sms: true, whatsapp: true, email: false },
-    templateVersion: "Ops v2",
-    sentToday: 2,
-    templateTitle: "KDS heartbeat lost",
-    templateBody: "KDS screen offline at BRUVI {store}. Check store Wi-Fi.",
-  },
-  {
-    id: "stock-out",
-    group: "STAFF & OPS ALERTS",
-    title: "Stock out",
-    subtitle: "Auto-86 at a store",
-    channels: { push: true, sms: false, whatsapp: true, email: false },
-    templateVersion: "Ops v1",
-    sentToday: 5,
-    templateTitle: "Auto-86 triggered",
-    templateBody: "An ingredient hit 0 at BRUVI {store}. Menu items paused.",
-  },
-  {
-    id: "cash-variance",
-    group: "STAFF & OPS ALERTS",
-    title: "Cash variance",
-    subtitle: "Over ₹200 at shift close",
-    channels: { push: true, sms: false, whatsapp: false, email: true },
-    templateVersion: "Ops v1",
-    sentToday: 1,
-    templateTitle: "Drawer variance flagged",
-    templateBody: "Shift close variance reported at BRUVI {store}.",
-  },
-];
+interface NotificationSettings {
+  items: Template[];
+  channels: ChannelRow[];
+  quietHours: { value: { quietHours: QuietHours }; revision: number };
+  providers: Record<Channel, boolean>;
+}
 
-const TEMPLATE_VARS = ["{order_no}", "{store}", "{first_name}"];
+const previewVars: Record<string, string> = {
+  orderNumber: "A-047",
+  storeName: "Indiranagar",
+  displayCode: "047",
+  amount: "₹240",
+  destination: "your original payment method",
+};
+const preview = (text: string) =>
+  text.replace(/\{\{\s*(\w+)\s*\}\}/g, (token, name) => previewVars[name] ?? token);
+
+/** "22:00" → "10:00 pm" */
+const clock = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};
+
+function TimePill({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  disabled: boolean;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        "relative h-9 min-w-[88px] rounded-[10px] border border-border-input bg-surface px-3 flex items-center justify-center text-label text-text tnum",
+        disabled ? "opacity-60" : "cursor-pointer hover:border-primary",
+      )}
+    >
+      <span aria-hidden>{clock(value)}</span>
+      <input
+        id={id}
+        type="time"
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
+        className="absolute inset-0 opacity-0 cursor-pointer disabled:cursor-default"
+      />
+    </label>
+  );
+}
 
 /**
- * A153 Settings — Notifications (Figma node 474:258836)
+ * A153 Settings — Notifications (Figma node 829:314457)
  */
 export function SettingsNotificationsView() {
-  const [events, setEvents] = React.useState<NotificationEventRow[]>(INITIAL_EVENTS);
-  const [selectedId, setSelectedId] = React.useState<string>("order-ready");
-  const [quietHours, setQuietHours] = React.useState(true);
-  const [quietFrom, setQuietFrom] = React.useState("10:00 pm");
-  const [quietTo, setQuietTo] = React.useState("8:00 am");
-  const [toast, setToast] = React.useState<string | null>(null);
+  const query = useWorkspaceSettingsQuery<NotificationSettings>("notifications");
+  const queryClient = useQueryClient();
+  const [templateEdits, setTemplateEdits] = React.useState<Partial<Record<TemplateKey, TemplateEdit>>>({});
+  const [channelEdits, setChannelEdits] = React.useState<Record<string, ChannelEdit>>({});
+  const [quietDraft, setQuietDraft] = React.useState<QuietHours | null>(null);
+  const [selectedKey, setSelectedKey] = React.useState<string>("order.ready");
+  const [notice, setNotice] = React.useState<{ text: string; error?: boolean } | null>(null);
 
-  const selected = events.find((e) => e.id === selectedId) ?? events[1];
+  const data = query.data;
+  const rows = data?.channels ?? [];
+  const templates = data?.items ?? [];
+  const providers = data?.providers;
+  const selectedRow =
+    rows.find((r) => r.key === selectedKey && r.template_event_key) ??
+    rows.find((r) => r.template_event_key);
+  const template = templates.find((t) => t.event_key === selectedRow?.template_event_key);
+  const current = template ? (templateEdits[template.event_key] ?? template) : undefined;
+  const quiet = quietDraft ?? data?.quietHours.value.quietHours;
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+  const changedTemplates = Object.values(templateEdits);
+  const changedChannels = Object.values(channelEdits);
+  const dirty = changedTemplates.length > 0 || changedChannels.length > 0 || quietDraft !== null;
+
+  const reset = () => {
+    setTemplateEdits({});
+    setChannelEdits({});
+    setQuietDraft(null);
   };
 
-  const toggleChannel = (eventId: string, channel: ChannelKey) => {
-    setEvents((prev) =>
-      prev.map((ev) =>
-        ev.id === eventId
-          ? {
-            ...ev,
-            channels: { ...ev.channels, [channel]: !ev.channels[channel] },
-          }
-          : ev
-      )
-    );
-  };
+  const save = useMutation({
+    mutationFn: () =>
+      apiClient.patch<NotificationSettings>("/admin/settings/notifications", {
+        ...(changedTemplates.length ? { edits: changedTemplates } : {}),
+        ...(changedChannels.length ? { channels: changedChannels } : {}),
+        ...(quietDraft && data
+          ? { quietHours: { revision: data.quietHours.revision, value: { quietHours: quietDraft } } }
+          : {}),
+      }),
+    onError(error) {
+      setNotice({ text: error.message, error: true });
+      if (error instanceof ApiClientError && error.statusCode === 409) {
+        void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      }
+    },
+    onSuccess(saved) {
+      queryClient.setQueryData(query.queryKey, saved);
+      void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
+      reset();
+      setNotice({ text: "Notification settings saved." });
+    },
+  });
 
-  const updateSelectedTemplate = (patch: Partial<NotificationEventRow>) => {
-    setEvents((prev) =>
-      prev.map((ev) => (ev.id === selected.id ? { ...ev, ...patch } : ev))
-    );
-  };
+  const sendTest = useMutation({
+    mutationFn: (eventKey: TemplateKey) =>
+      apiClient.post<{ deliveries: Array<{ channel: string; status: string; skip_reason: string | null }> }>(
+        "/admin/settings/notifications/test",
+        { event_key: eventKey },
+      ),
+    onError(error) {
+      setNotice({ text: error.message, error: true });
+    },
+    onSuccess({ deliveries }) {
+      const push = deliveries.filter((d) => d.channel === "push");
+      const pushText = push.some((d) => d.status !== "SKIPPED")
+        ? `push sent to ${push.filter((d) => d.status !== "SKIPPED").length} device(s)`
+        : `push skipped (${(push[0]?.skip_reason ?? "no devices").replaceAll("_", " ")})`;
+      setNotice({ text: `Test added to your inbox · ${pushText}. Uses the saved template.` });
+    },
+  });
 
-  const insertVariable = (token: string) => {
-    updateSelectedTemplate({
-      templateBody: `${selected.templateBody}${selected.templateBody.endsWith(" ") ? "" : " "}${token}`,
+  function editTemplate(patch: Partial<Pick<TemplateEdit, "title" | "body">>) {
+    if (!current) return;
+    const { event_key, version, title, body } = current;
+    setTemplateEdits((prev) => ({ ...prev, [event_key]: { event_key, version, title, body, ...patch } }));
+    setNotice(null);
+  }
+
+  function toggle(row: ChannelRow, channel: Channel, value: boolean) {
+    const base = channelEdits[row.key] ?? {
+      key: row.key,
+      revision: row.revision,
+      push: row.push,
+      sms: row.sms,
+      whatsapp: row.whatsapp,
+      email: row.email,
+    };
+    const next = { ...base, [channel]: value };
+    setChannelEdits((prev) => {
+      const out = { ...prev };
+      if (CHANNELS.every((c) => next[c] === row[c])) delete out[row.key];
+      else out[row.key] = next;
+      return out;
     });
-  };
+    setNotice(null);
+  }
 
-  const previewBody = selected.templateBody
-    .replaceAll("{order_no}", "A-047")
-    .replaceAll("{store}", "Indiranagar")
-    .replaceAll("{first_name}", "Kavya");
+  const busy = save.isPending || !data;
 
-  const renderGroup = (group: "CUSTOMERS" | "STAFF & OPS ALERTS") => {
-    const groupRows = events.filter((e) => e.group === group);
+  const renderGroup = (audience: ChannelRow["audience"], label: string) => {
+    const groupRows = rows.filter((r) => r.audience === audience);
     return (
-      <React.Fragment key={group}>
+      <React.Fragment key={audience}>
         <tr className="h-8 bg-background-subtle border-y border-border">
-          <td colSpan={5} className="px-6 text-overline text-text-muted">
-            {group}
+          <td colSpan={5} className="px-5 text-overline text-text-muted">
+            {label}
           </td>
         </tr>
-        {groupRows.map((ev) => {
-          const isSelected = ev.id === selected.id;
+        {groupRows.map((row) => {
+          const value = channelEdits[row.key] ?? row;
+          const na = row.status === "n/a";
+          const isSelected = row.key === selectedRow?.key;
+          const editable = Boolean(row.template_event_key);
           return (
             <tr
-              key={ev.id}
-              onClick={() => setSelectedId(ev.id)}
+              key={row.key}
+              onClick={editable ? () => setSelectedKey(row.key) : undefined}
               className={cn(
-                "h-16 transition-colors cursor-pointer",
-                isSelected ? "bg-surface-brand/55" : "hover:bg-background-subtle/40"
+                "h-14 transition-colors",
+                editable && "cursor-pointer",
+                isSelected ? "bg-surface-brand" : editable && "hover:bg-background-subtle/40",
               )}
             >
-              <td className="px-6 py-2">
-                <div className="flex flex-col">
-                  <span className="text-label text-text">{ev.title}</span>
-                  <span
-                    className={cn(
-                      "text-caption",
-                      isSelected ? "text-primary" : "text-text-muted"
+              <td className="px-5 py-2">
+                <div className="flex flex-col min-w-0">
+                  <span className="flex items-center gap-2">
+                    {editable ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedKey(row.key)}
+                        className="text-left text-label text-text"
+                      >
+                        {row.label}
+                      </button>
+                    ) : (
+                      <span className="text-label text-text">{row.label}</span>
                     )}
-                  >
-                    {isSelected ? "Editing template →" : ev.subtitle}
+                    {na && (
+                      <span
+                        title="No event source sends this yet, so these channels aren't used"
+                        className="rounded-full border border-border bg-background-subtle px-1.5 text-[10px] font-bold leading-4 text-text-muted"
+                      >
+                        N/A
+                      </span>
+                    )}
+                  </span>
+                  <span className={cn("text-caption truncate", isSelected ? "text-primary" : "text-text-muted")}>
+                    {isSelected ? "Editing template →" : row.subtitle}
                   </span>
                 </div>
               </td>
-              {(["push", "sms", "whatsapp", "email"] as const).map((ch) => (
-                <td
-                  key={ch}
-                  className="px-3 text-center"
-                  onClick={(e) => e.stopPropagation()}
-                >
+              {CHANNELS.map((ch) => (
+                <td key={ch} className="px-3 text-center" onClick={(e) => e.stopPropagation()}>
                   <div className="inline-flex justify-center">
                     <Checkbox
-                      checked={ev.channels[ch]}
-                      onCheckedChange={() => toggleChannel(ev.id, ch)}
-                      aria-label={`${ev.title} ${ch}`}
+                      checked={value[ch]}
+                      disabled={na || busy}
+                      onCheckedChange={(v) => toggle(row, ch, v === true)}
+                      aria-label={`${row.label} · ${CHANNEL_LABEL[ch]}`}
                     />
                   </div>
                 </td>
@@ -208,6 +287,17 @@ export function SettingsNotificationsView() {
     );
   };
 
+  const smsOn = providers?.sms;
+  const subtitle = !providers
+    ? " "
+    : [
+        "Channels each event may use",
+        smsOn ? null : "SMS N/A until MSG91 templates are set",
+        "WhatsApp and email N/A until a provider is connected",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
   return (
     <SettingsShell
       active="notifications"
@@ -215,165 +305,224 @@ export function SettingsNotificationsView() {
       title="Notifications"
       actions={
         <>
+          {dirty && (
+            <Button
+              type="button"
+              variant="workspace"
+              size="compact"
+              disabled={save.isPending}
+              onClick={() => {
+                reset();
+                save.reset();
+                setNotice(null);
+              }}
+            >
+              Discard
+            </Button>
+          )}
           <Button
             type="button"
             variant="workspace"
             size="compact"
-            onClick={() => showToast(`Test notification sent for "${selected.title}"`)}
+            disabled={!template || sendTest.isPending || templateEdits[template.event_key] !== undefined}
+            title={
+              template && templateEdits[template.event_key]
+                ? "Save the template first; tests use the saved version"
+                : "Sends the saved template to your own inbox and devices"
+            }
+            onClick={() => template && sendTest.mutate(template.event_key)}
           >
-            Send test
+            {sendTest.isPending ? "Sending…" : "Send test"}
           </Button>
           <Button
             type="button"
             variant="default"
             size="compact"
-            onClick={() => showToast("Notification rules & templates saved")}
+            disabled={
+              !dirty ||
+              save.isPending ||
+              changedTemplates.some((row) => !row.title.trim() || !row.body.trim())
+            }
+            onClick={() => save.mutate()}
           >
-            Save changes
+            {save.isPending ? "Saving…" : "Save changes"}
           </Button>
         </>
       }
     >
-      {toast && (
-        <div className="fixed top-20 right-6 z-50 rounded-[12px] bg-primary px-4 py-2.5 text-caption-bold text-white shadow-floating">
-          {toast}
-        </div>
+      {notice && (
+        <p role={notice.error ? "alert" : "status"} className={cn("text-sm", notice.error ? "text-error" : "text-text")}>
+          {notice.text}
+        </p>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
-        {/* Left: Events & channels matrix */}
+        {/* Events & channels */}
         <section className="rounded-[16px] border border-border bg-surface shadow-2xs overflow-hidden min-w-0">
-          <div className="p-6 pb-4">
+          <div className="px-5 pt-5 pb-4">
             <h2 className="text-title text-text">Events &amp; channels</h2>
-            <p className="text-caption text-text-muted mt-0.5">
-              SMS is used as fallback when push isn&apos;t delivered in 60 s
-            </p>
+            <p className="text-caption text-text-muted mt-0.5">{subtitle}</p>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] border-collapse">
-              <thead>
-                <tr className="h-9 border-t border-border bg-background-subtle/50 text-left">
-                  <th className="px-6 text-caption-bold uppercase tracking-wider text-text-muted">
-                    Event
-                  </th>
-                  <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted text-center w-20">
-                    Push
-                  </th>
-                  <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted text-center w-20">
-                    SMS
-                  </th>
-                  <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted text-center w-24">
-                    WhatsApp
-                  </th>
-                  <th className="px-4 text-caption-bold uppercase tracking-wider text-text-muted text-center w-20">
-                    Email
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {renderGroup("CUSTOMERS")}
-                {renderGroup("STAFF & OPS ALERTS")}
-              </tbody>
-            </table>
-          </div>
+          {query.error ? (
+            <ModuleEmptyState
+              compact
+              title="Unable to load notification settings"
+              description={query.error.message}
+              actionLabel="Retry"
+              onAction={() => void query.refetch()}
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse">
+                <thead>
+                  <tr className="h-9 border-t border-border text-left">
+                    <th className="px-5 text-caption-bold uppercase tracking-wider text-text-muted">Event</th>
+                    {CHANNELS.map((ch) => (
+                      <th
+                        key={ch}
+                        className="px-3 text-caption-bold uppercase tracking-wider text-text-muted text-center w-24"
+                        title={
+                          providers && !providers[ch]
+                            ? `No ${CHANNEL_LABEL[ch]} provider is connected. Choices are saved and apply once it is.`
+                            : undefined
+                        }
+                      >
+                        {CHANNEL_LABEL[ch]}
+                        {providers && !providers[ch] && (
+                          <span className="ml-1 align-middle rounded-full border border-border bg-background-subtle px-1 text-[9px] font-bold normal-case tracking-normal">
+                            N/A
+                          </span>
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {!data && (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-6 text-caption text-text-muted">
+                        Loading notification settings…
+                      </td>
+                    </tr>
+                  )}
+                  {data && renderGroup("CUSTOMERS", "CUSTOMERS")}
+                  {data && renderGroup("STAFF_OPS", "STAFF & OPS ALERTS")}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
 
-        {/* Right Column: Template Editor + Lock Screen Preview + Quiet hours */}
+        {/* Template editor + quiet hours */}
         <div className="flex flex-col gap-6">
-          <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
-            <div>
-              <h2 className="text-title text-text">{selected.title} · Push</h2>
-              <p className="text-caption text-text-muted mt-0.5 tnum">
-                {selected.templateVersion} · sent {selected.sentToday} times today
-              </p>
-            </div>
-
-            <FormField label="Title" htmlFor="notif-tpl-title">
-              <FormInput
-                id="notif-tpl-title"
-                value={selected.templateTitle}
-                onChange={(e) =>
-                  updateSelectedTemplate({ templateTitle: e.target.value })
-                }
-              />
-            </FormField>
-
-            <div className="flex flex-col gap-2">
-              <label htmlFor="notif-tpl-body" className="text-label text-text">
-                Message
-              </label>
-              <textarea
-                id="notif-tpl-body"
-                value={selected.templateBody}
-                onChange={(e) =>
-                  updateSelectedTemplate({ templateBody: e.target.value })
-                }
-                className="w-full min-h-20 rounded-[12px] border-2 border-primary bg-surface px-3 py-2 text-body-s text-text outline-none resize-none"
-              />
-              <div className="flex flex-wrap items-center gap-1.5">
-                {TEMPLATE_VARS.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => insertVariable(v)}
-                    className="rounded-[6px] bg-background-subtle border border-border px-2 py-0.5 text-caption text-text-secondary hover:text-text cursor-pointer"
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Lock Screen Preview */}
-            <div className="rounded-[16px] bg-surface-inverse p-4 flex flex-col gap-2.5">
-              <span className="text-overline text-text-inverse-secondary">
-                PREVIEW · LOCK SCREEN
-              </span>
-              <div className="rounded-[12px] bg-surface p-3.5 flex flex-col gap-1 shadow-raised">
-                <div className="flex items-center justify-between">
-                  <WordmarkIcon size={16} className="text-primary" />
-                  <span className="text-caption text-text-muted">now</span>
-                </div>
-                <span className="text-label text-text">{selected.templateTitle}</span>
-                <p className="text-caption text-text-secondary whitespace-pre-line">
-                  {previewBody}
+          {template && current && selectedRow ? (
+            <section className="rounded-[16px] border border-border bg-surface p-5 shadow-2xs flex flex-col gap-4">
+              <div>
+                <h2 className="text-title text-text">{selectedRow.label} · Push</h2>
+                <p className="text-caption text-text-muted mt-0.5 tnum">
+                  Template v{template.version} · sent {template.sent_today.toLocaleString("en-IN")} time
+                  {template.sent_today === 1 ? "" : "s"} today
                 </p>
               </div>
-            </div>
-          </section>
 
-          <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
+              <FormField label="Title" htmlFor="notif-tpl-title">
+                <FormInput
+                  id="notif-tpl-title"
+                  value={current.title}
+                  maxLength={140}
+                  disabled={busy}
+                  onChange={(e) => editTemplate({ title: e.target.value })}
+                />
+              </FormField>
+
+              <div className="flex flex-col gap-2">
+                <label htmlFor="notif-tpl-body" className="text-label text-text">
+                  Message
+                </label>
+                <textarea
+                  id="notif-tpl-body"
+                  value={current.body}
+                  maxLength={1000}
+                  disabled={busy}
+                  onChange={(e) => editTemplate({ body: e.target.value })}
+                  className="w-full min-h-20 rounded-[12px] border border-border-input bg-surface px-3.5 py-2.5 text-body-s text-text outline-none resize-none focus:border-2 focus:border-primary"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {TEMPLATE_VARS[template.event_key].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => editTemplate({ body: `${current.body.trimEnd()} {{${v}}}` })}
+                      className="rounded-[6px] bg-background-subtle border border-border px-2 py-0.5 text-caption text-text-secondary hover:text-text cursor-pointer"
+                    >
+                      {`{{${v}}}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-[16px] bg-surface-inverse p-4 flex flex-col gap-2.5">
+                <span className="text-overline text-text-inverse-secondary">PREVIEW · LOCK SCREEN</span>
+                <div className="rounded-[12px] bg-surface p-3.5 flex flex-col gap-1 shadow-raised">
+                  <div className="flex items-center justify-between">
+                    <WordmarkIcon size={16} className="text-primary" />
+                    <span className="text-caption text-text-muted">now</span>
+                  </div>
+                  <span className="text-label text-text">{preview(current.title)}</span>
+                  <p className="text-caption text-text-secondary whitespace-pre-line">{preview(current.body)}</p>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section className="rounded-[16px] border border-border bg-surface p-6">
+              <ModuleEmptyState
+                compact
+                title={data ? "No template selected" : "Loading template…"}
+                description="Choose a customer event to edit its push message."
+              />
+            </section>
+          )}
+
+          <section className="rounded-[16px] border border-border bg-surface p-5 shadow-2xs flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-title text-text">Quiet hours</h2>
-                <p className="text-caption text-text-muted">
-                  Marketing messages only
+                <p className="text-caption text-text-muted mt-0.5">
+                  Marketing messages only · a customer&apos;s own window wins
                 </p>
               </div>
               <Switch
-                checked={quietHours}
-                onCheckedChange={setQuietHours}
+                checked={quiet?.enabled ?? false}
+                disabled={!quiet || busy}
+                onCheckedChange={(enabled) => quiet && setQuietDraft({ ...quiet, enabled })}
                 aria-label="Quiet hours"
               />
             </div>
-
-            <div className="flex items-center gap-2">
-              <FormInput
-                value={quietFrom}
-                onChange={(e) => setQuietFrom(e.target.value)}
-                disabled={!quietHours}
-                className="h-9 text-center tnum"
+            <div className="flex items-center gap-2 text-body-s text-text-muted">
+              <TimePill
+                id="quiet-start"
+                label="Quiet hours start"
+                value={quiet?.start ?? "22:00"}
+                disabled={!quiet || busy || !quiet.enabled}
+                onChange={(start) => quiet && setQuietDraft({ ...quiet, start })}
               />
-              <span className="text-body-s text-text-muted">to</span>
-              <FormInput
-                value={quietTo}
-                onChange={(e) => setQuietTo(e.target.value)}
-                disabled={!quietHours}
-                className="h-9 text-center tnum"
+              <span>to</span>
+              <TimePill
+                id="quiet-end"
+                label="Quiet hours end"
+                value={quiet?.end ?? "08:00"}
+                disabled={!quiet || busy || !quiet.enabled}
+                onChange={(end) => quiet && setQuietDraft({ ...quiet, end })}
               />
-              <span className="text-caption text-text-muted shrink-0">IST</span>
+              <span className="text-caption">IST</span>
             </div>
+            {quiet && quiet.start === quiet.end && (
+              <p role="alert" className="text-caption text-error">
+                Start and end must differ.
+              </p>
+            )}
           </section>
         </div>
       </div>

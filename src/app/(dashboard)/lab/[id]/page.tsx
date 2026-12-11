@@ -70,7 +70,7 @@ export default function LabProductDetailPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-16">
+    <div className="w-full flex flex-col gap-6 pb-16">
       {/* 1. Header with Status Badge & Actions */}
       <LabHeader
         backHref="/lab"

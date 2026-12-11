@@ -1,163 +1,90 @@
 "use client";
 
 import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "@/stores/use-auth-store";
 import { Info, Plus } from "lucide-react";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { Button } from "@/components/ui/button";
-import { FormInput } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
 import { GstApi } from "@/lib/api/gst";
-
-interface GstStateRegistration {
-  id: string;
-  state: string;
-  subtitle: string;
-  gstin: string;
-  sites: string;
-  status: string;
-}
-
-const INITIAL_REGISTRATIONS: GstStateRegistration[] = [
-  {
-    id: "ka",
-    state: "Karnataka",
-    subtitle: "Principal place · Bengaluru",
-    gstin: "29ABCDE1234F1Z5",
-    sites: "6 + WH",
-    status: "Active",
-  },
-  {
-    id: "mh",
-    state: "Maharashtra",
-    subtitle: "Mumbai stores · Bhiwandi hub",
-    gstin: "27ABCDE1234F1Z9",
-    sites: "3 + WH",
-    status: "Active",
-  },
-  {
-    id: "dl",
-    state: "Delhi",
-    subtitle: "Hauz Khas · Connaught Place",
-    gstin: "07ABCDE1234F1Z3",
-    sites: "2",
-    status: "Active",
-  },
-  {
-    id: "hr",
-    state: "Haryana",
-    subtitle: "Cyber Hub, Gurugram",
-    gstin: "06ABCDE1234F1Z1",
-    sites: "1",
-    status: "Active",
-  },
-];
-
-const HSN_MAPPINGS = [
-  {
-    category: "Café F&B",
-    subtitle: "Dine-in, takeaway, app, BRUVI delivery",
-    code: "996331",
-    rate: "5%",
-    itc: "No ITC",
-  },
-  {
-    category: "Partner delivery",
-    subtitle: "Swiggy, Zomato · u/s 9(5)",
-    code: "996331",
-    rate: "5%",
-    itc: "No ITC",
-  },
-  {
-    category: "Retail coffee beans",
-    subtitle: "Dak Lak Robusta 250 g",
-    code: "0901",
-    rate: "5%",
-    itc: "ITC on",
-  },
-  {
-    category: "Merchandise",
-    subtitle: "Tumblers, phin, totes",
-    code: "7323",
-    rate: "18%",
-    itc: "ITC on",
-  },
-];
+import { ModuleEmptyState } from "@/components/feedback/module-state";
+import { FinanceApi } from "@/lib/api/finance";
+import { AddGstRegistrationDialog } from "@/components/settings/settings-gst-dialog";
 
 /**
- * A154 Settings — Tax (Figma node 474:259253)
+ * A154 Settings — Tax (Figma node 829:314874)
  */
 export function SettingsTaxView() {
-  const [registrations, setRegistrations] = React.useState<GstStateRegistration[]>(
-    INITIAL_REGISTRATIONS
-  );
-  const [taxInclusive, setTaxInclusive] = React.useState(true);
+  const userId = useAuthStore((state) => state.user?.id);
+  const queryClient = useQueryClient();
+  const gstKey = ["gst-settings", userId];
+  const registrationsKey = ["gst-registrations", userId];
+  const gst = useQuery({
+    queryKey: gstKey,
+    queryFn: GstApi.getGlobal,
+    enabled: Boolean(userId),
+    retry: false,
+  });
+  const registrationQuery = useQuery({
+    queryKey: registrationsKey,
+    queryFn: FinanceApi.getGstRegistrations,
+    enabled: Boolean(userId),
+    retry: false,
+  });
+  const mappings = useQuery({
+    queryKey: ["gst-mappings", userId],
+    queryFn: FinanceApi.getHsnMappings,
+    enabled: Boolean(userId),
+    retry: false,
+  });
+  const registrations = registrationQuery.data ?? [];
+  const pans = [...new Set(registrations.map((r) => r.pan).filter(Boolean))];
+  const hsnMappings = mappings.data ?? [];
+  const [taxDraft, setTaxDraft] = React.useState<boolean | null>(null);
+  const taxInclusive = taxDraft ?? gst.data?.effective.pricesIncludeGst ?? null;
+  const rate = gst.data?.effective.restaurantRatePercent ?? null;
   const [addingState, setAddingState] = React.useState(false);
-  const [newStateName, setNewStateName] = React.useState("");
-  const [newGstin, setNewGstin] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  const loading =
+    gst.isPending || registrationQuery.isPending || mappings.isPending;
+  const error = gst.error ?? registrationQuery.error ?? mappings.error;
   const [toast, setToast] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let active = true;
-    GstApi.getGlobal()
-      .then((res) => {
-        if (active && res?.effective) {
-          setTaxInclusive(res.effective.pricesIncludeGst);
-        }
-      })
-      .catch(() => {
-        // Keep default when offline
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3000);
   };
 
-  const handleAddState = () => {
-    if (!newStateName.trim() || !newGstin.trim()) return;
-    setRegistrations((prev) => [
-      ...prev,
-      {
-        id: `gst_${Date.now()}`,
-        state: newStateName.trim(),
-        subtitle: "Regional registration",
-        gstin: newGstin.trim().toUpperCase(),
-        sites: "1",
-        status: "Active",
-      },
-    ]);
-    setNewStateName("");
-    setNewGstin("");
-    setAddingState(false);
-  };
-
   const handleSave = async () => {
+    if (taxInclusive === null || saving) return;
     setSaving(true);
     try {
-      await GstApi.updateGlobal({
+      const result = await GstApi.updateGlobal({
         pricesIncludeGst: taxInclusive,
         reason: "Updated from HQ Tax Settings",
       });
-    } catch {
-      // Allow UI save feedback even when backend is unavailable
+      queryClient.setQueryData(gstKey, result);
+      setTaxDraft(null);
+      showToast("Tax & GST settings saved");
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not save tax settings",
+      );
     } finally {
       setSaving(false);
-      showToast("Tax & GST settings saved");
     }
   };
 
-  // Live preview calculation for ₹240 menu item at 5% GST
   const menuPrice = 240;
-  const taxableValue = taxInclusive ? menuPrice / 1.05 : menuPrice;
-  const halfTax = taxableValue * 0.025;
-  const finalTotal = taxInclusive ? menuPrice : Math.round(menuPrice * 1.05);
+  const factor = (rate ?? 0) / 100;
+  const taxableValue = taxInclusive ? menuPrice / (1 + factor) : menuPrice;
+  const halfTax = (taxableValue * factor) / 2;
+  const finalTotal = taxInclusive
+    ? menuPrice
+    : Math.round(menuPrice * (1 + factor));
   const roundOff = Number(
-    (finalTotal - (taxableValue + halfTax * 2)).toFixed(2)
+    (finalTotal - (taxableValue + halfTax * 2)).toFixed(2),
   );
 
   return (
@@ -171,7 +98,14 @@ export function SettingsTaxView() {
             type="button"
             variant="workspace"
             size="compact"
-            onClick={() => showToast("Downloaded HSN & SAC summary CSV")}
+            onClick={async () => {
+              try {
+                await FinanceApi.exportTaxCsv();
+                showToast("Downloaded HSN & SAC summary CSV");
+              } catch {
+                showToast("Could not download the HSN & SAC summary");
+              }
+            }}
           >
             Download HSN summary
           </Button>
@@ -179,7 +113,7 @@ export function SettingsTaxView() {
             type="button"
             variant="default"
             size="compact"
-            disabled={saving}
+            disabled={saving || taxDraft === null || gst.isError}
             onClick={handleSave}
           >
             {saving ? "Saving..." : "Save changes"}
@@ -193,19 +127,42 @@ export function SettingsTaxView() {
         </div>
       )}
 
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center gap-3 text-sm text-error"
+        >
+          {error.message}
+          <Button
+            variant="workspace"
+            size="compact"
+            disabled={loading}
+            onClick={() =>
+              void Promise.all([
+                gst.refetch(),
+                registrationQuery.refetch(),
+                mappings.refetch(),
+              ])
+            }
+          >
+            Retry
+          </Button>
+        </div>
+      )}
       <div className="flex flex-col gap-6">
         {/* Top Card: GST registrations */}
         <section className="rounded-[16px] border border-border bg-surface shadow-2xs overflow-hidden">
-          <div className="p-6 pb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="p-5 pb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-title text-text">GST registrations</h2>
               <p className="text-caption text-text-muted mt-0.5">
-                One GSTIN per state · PAN ABCDE1234F
+                One GSTIN per state
+                {pans.length === 1 ? ` · PAN ${pans[0]}` : pans.length > 1 ? ` · ${pans.length} PANs on file` : ""}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setAddingState((v) => !v)}
+              onClick={() => setAddingState(true)}
               className="inline-flex items-center gap-1 text-label text-primary hover:underline cursor-pointer"
             >
               <Plus className="h-4 w-4" />
@@ -213,31 +170,11 @@ export function SettingsTaxView() {
             </button>
           </div>
 
-          {addingState && (
-            <div className="mx-6 mb-4 rounded-[12px] border border-border bg-background-subtle p-3 flex flex-wrap items-center gap-2">
-              <FormInput
-                value={newStateName}
-                onChange={(e) => setNewStateName(e.target.value)}
-                placeholder="State (e.g. Tamil Nadu)"
-                className="h-9 flex-1 min-w-[160px]"
-              />
-              <FormInput
-                value={newGstin}
-                onChange={(e) => setNewGstin(e.target.value.toUpperCase())}
-                placeholder="15-char GSTIN"
-                className="h-9 w-48 uppercase"
-              />
-              <Button type="button" size="compact" onClick={handleAddState}>
-                Add
-              </Button>
-            </div>
-          )}
-
           <div className="overflow-x-auto">
             <table className="w-full min-w-[540px] border-collapse">
               <thead>
                 <tr className="h-9 border-y border-border bg-background-subtle/70 text-left">
-                  <th className="px-6 text-caption-bold uppercase tracking-wider text-text-muted">
+                  <th className="px-5 text-caption-bold uppercase tracking-wider text-text-muted">
                     State
                   </th>
                   <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted">
@@ -246,23 +183,38 @@ export function SettingsTaxView() {
                   <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted text-right">
                     Sites
                   </th>
-                  <th className="px-6 text-caption-bold uppercase tracking-wider text-text-muted">
+                  <th className="px-5 text-caption-bold uppercase tracking-wider text-text-muted">
                     Status
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
+                {!registrations.length && (
+                  <tr>
+                    <td colSpan={4}>
+                      <ModuleEmptyState
+                        compact
+                        title={loading ? "Loading…" : "No GST registrations"}
+                        description="Add a state to record its GSTIN."
+                      />
+                    </td>
+                  </tr>
+                )}
                 {registrations.map((reg) => (
                   <tr key={reg.id} className="h-16">
-                    <td className="px-6 py-2">
+                    <td className="px-5 py-2">
                       <div className="flex flex-col">
-                        <span className="text-label text-text">{reg.state}</span>
+                        <span className="text-label text-text">
+                          {reg.state}
+                        </span>
                         <span className="text-caption text-text-muted">
                           {reg.subtitle}
                         </span>
                       </div>
                     </td>
-                    <td className="px-3 text-label text-text tnum">{reg.gstin}</td>
+                    <td className="px-3 text-label text-text tnum">
+                      {reg.gstin}
+                    </td>
                     <td className="px-3 text-right text-body-s text-text tnum">
                       {reg.sites}
                     </td>
@@ -282,8 +234,10 @@ export function SettingsTaxView() {
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
           {/* Left: Rates & HSN / SAC mapping */}
           <section className="rounded-[16px] border border-border bg-surface shadow-2xs overflow-hidden min-w-0">
-            <div className="p-6 pb-4">
-              <h2 className="text-title text-text">Rates &amp; HSN / SAC mapping</h2>
+            <div className="p-5 pb-4">
+              <h2 className="text-title text-text">
+                Rates &amp; HSN / SAC mapping
+              </h2>
               <p className="text-caption text-text-muted mt-0.5">
                 Applied by catalog category
               </p>
@@ -293,7 +247,7 @@ export function SettingsTaxView() {
               <table className="w-full min-w-[460px] border-collapse">
                 <thead>
                   <tr className="h-9 border-y border-border bg-background-subtle/70 text-left">
-                    <th className="px-6 text-caption-bold uppercase tracking-wider text-text-muted">
+                    <th className="px-5 text-caption-bold uppercase tracking-wider text-text-muted">
                       Category
                     </th>
                     <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted">
@@ -302,27 +256,44 @@ export function SettingsTaxView() {
                     <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted text-right">
                       Rate
                     </th>
-                    <th className="px-6 text-caption-bold uppercase tracking-wider text-text-muted">
+                    <th className="px-5 text-caption-bold uppercase tracking-wider text-text-muted">
                       ITC
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {HSN_MAPPINGS.map((row) => (
+                  {!hsnMappings.length && (
+                    <tr>
+                      <td colSpan={4}>
+                        <ModuleEmptyState
+                          compact
+                          title={loading ? "Loading…" : "No HSN mappings"}
+                          description="Mappings configured in Finance will appear here."
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  {hsnMappings.map((row) => (
                     <tr key={row.category} className="h-16">
-                      <td className="px-6 py-2">
+                      <td className="px-5 py-2">
                         <div className="flex flex-col">
-                          <span className="text-label text-text">{row.category}</span>
+                          <span className="text-label text-text">
+                            {row.category}
+                          </span>
                           <span className="text-caption text-text-muted">
                             {row.subtitle}
                           </span>
                         </div>
                       </td>
-                      <td className="px-3 text-body-s text-text tnum">{row.code}</td>
+                      <td className="px-3 text-body-s text-text tnum">
+                        {row.code}
+                      </td>
                       <td className="px-3 text-right text-label text-text tnum">
                         {row.rate}
                       </td>
-                      <td className="px-6 text-body-s text-text-secondary">{row.itc}</td>
+                      <td className="px-5 text-body-s text-text-secondary">
+                        {row.itc}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -331,7 +302,7 @@ export function SettingsTaxView() {
           </section>
 
           {/* Right: Tax-inclusive prices */}
-          <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
+          <section className="rounded-[16px] border border-border bg-surface p-5 shadow-2xs flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-title text-text">Tax-inclusive prices</h2>
@@ -340,23 +311,32 @@ export function SettingsTaxView() {
                 </p>
               </div>
               <Switch
-                checked={taxInclusive}
-                onCheckedChange={setTaxInclusive}
+                checked={taxInclusive ?? false}
+                disabled={taxInclusive === null || saving}
+                onCheckedChange={setTaxDraft}
                 aria-label="Tax-inclusive prices"
               />
             </div>
 
             <div className="rounded-[12px] bg-background-subtle border border-border p-4 flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <span className="text-label text-text">Salted Cream Cold Brew</span>
-                <span className="text-price-xs text-text tnum">₹{finalTotal}</span>
+                <span className="text-label text-text">
+                  Example · ₹240 menu item
+                </span>
+                <span className="text-price-xs text-text tnum">
+                  ₹{finalTotal}
+                </span>
               </div>
               <div className="flex items-center justify-between text-caption text-text-muted tnum">
                 <span>Taxable value</span>
                 <span>₹{taxableValue.toFixed(2)}</span>
               </div>
               <div className="flex items-center justify-between text-caption text-text-muted tnum">
-                <span>CGST 2.5% + SGST 2.5%</span>
+                <span>
+                  {rate === null
+                    ? "GST rate unavailable"
+                    : `CGST ${rate / 2}% + SGST ${rate / 2}%`}
+                </span>
                 <span>
                   ₹{halfTax.toFixed(2)} + ₹{halfTax.toFixed(2)}
                 </span>
@@ -374,13 +354,25 @@ export function SettingsTaxView() {
             <div className="rounded-[12px] bg-info-surface/70 border border-info/20 p-3.5 flex items-start gap-2.5">
               <Info className="h-4 w-4 text-info shrink-0 mt-0.5" />
               <p className="text-caption text-text-secondary">
-                E-invoicing (IRN) is on for B2B invoices — turnover is above the ₹5 Cr threshold. B2C receipts are exempt.
+                E-invoicing (IRN) is N/A: BRUVI isn&apos;t connected to the invoice
+                registration portal. B2C receipts don&apos;t need it. This preview uses the
+                workspace restaurant rate; checkout uses each store&apos;s and item&apos;s settings.
               </p>
             </div>
           </section>
         </div>
       </div>
+      {addingState && (
+        <AddGstRegistrationDialog
+          registeredStates={registrations.map((r) => r.state)}
+          onClose={() => setAddingState(false)}
+          onAdded={(state) => {
+            setAddingState(false);
+            void queryClient.invalidateQueries({ queryKey: registrationsKey });
+            showToast(`Added the ${state} GST registration`);
+          }}
+        />
+      )}
     </SettingsShell>
   );
 }
-

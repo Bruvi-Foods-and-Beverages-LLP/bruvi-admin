@@ -30,7 +30,7 @@ export interface LabBatchItem {
   wouldBuyAgainPct: number | null;
   marginPct: number | null;
   imagePath: string;
-  startDate?: string;
+  startDate?: string | null;
   endDate?: string | null;
   description?: string;
   pilotStores?: string[];
@@ -46,15 +46,19 @@ export interface LabPipelineItem {
   recipeCostPaise?: number | null;
   tastingDate?: string | null;
   batchNumber?: string | null;
-  stage: "IDEA" | "RND" | "PILOT" | "LIVE" | "ENDED";
+  stage: LabPipelineStage;
 }
 
-export interface LabPipelineColumn {
-  stage: string;
-  title: string;
-  count: number;
-  items: LabPipelineItem[];
-}
+/** Pipeline stages as the backend names them (R&D is "RD"). */
+export type LabPipelineStage = "IDEA" | "RD" | "PILOT" | "LIVE" | "ENDED";
+
+/**
+ * IDEA and RD columns hold ideas; PILOT, LIVE and ENDED hold batches
+ * (GET /admin/lab/overview → pipeline).
+ */
+export type LabPipelineColumn =
+  | { stage: "IDEA" | "RD"; title: string; count: number; items: LabPipelineItem[] }
+  | { stage: "PILOT" | "LIVE" | "ENDED"; title: string; count: number; items: LabBatchItem[] };
 
 export interface LabOverviewStats {
   batchSold: number;
@@ -157,7 +161,9 @@ export interface LabDecisionData {
 export interface LabPerformanceData {
   batches: ComparisonBatch[];
   conversionFunnel: ConversionFunnelStage[];
-  decision: LabDecisionData;
+  /** The batch the graduation decision is about (live batch, else the latest ended one). */
+  targetBatch: LabBatchItem | null;
+  decision: LabDecisionData | null;
 }
 
 export interface CreateLabBatchPayload {
@@ -197,7 +203,7 @@ export interface PromoteLabBatchPayload {
 
 export interface CreateLabIdeaPayload {
   title: string;
-  stage?: "IDEA" | "RND" | "PILOT" | "LIVE" | "ENDED";
+  stage?: LabPipelineStage;
   proposedBy?: string;
   recipeCostPaise?: number;
   tastingDate?: string;

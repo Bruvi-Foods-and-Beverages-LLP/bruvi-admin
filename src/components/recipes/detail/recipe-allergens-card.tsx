@@ -7,7 +7,8 @@ interface RecipeAllergensCardProps {
   allergens: RecipeAllergen[];
   stationDetail: string;
   ownerDetail: string;
-  liveSinceText: string;
+  liveSinceText: string | null;
+  liveSinceLabel?: string;
 }
 
 /**
@@ -20,6 +21,7 @@ export function RecipeAllergensCard({
   stationDetail,
   ownerDetail,
   liveSinceText,
+  liveSinceLabel = "Live since",
 }: RecipeAllergensCardProps) {
   return (
     <div className="w-full rounded-[16px] border border-border bg-surface p-5 flex flex-col divide-y divide-border shadow-2xs select-none">
@@ -29,6 +31,9 @@ export function RecipeAllergensCard({
           Allergens
         </span>
         <div className="flex flex-wrap items-center gap-2">
+          {allergens.length === 0 && (
+            <span className="text-caption text-text-muted">None recorded on this version&apos;s ingredients</span>
+          )}
           {allergens.map((item) => {
             if (item.type === "warning") {
               return (
@@ -68,19 +73,21 @@ export function RecipeAllergensCard({
       {/* 2. Station Assignment (Figma Frame 474:230154) */}
       <div className="py-3.5 flex items-center justify-between">
         <span className="text-caption text-text-secondary">Station</span>
-        <span className="text-label text-text font-bold">{stationDetail}</span>
+        <span className="text-label text-text font-bold">{stationDetail || "—"}</span>
       </div>
 
       {/* 3. Owner (Figma Frame 474:230158) */}
       <div className="py-3.5 flex items-center justify-between">
         <span className="text-caption text-text-secondary">Owner</span>
-        <span className="text-label text-text font-bold">{ownerDetail}</span>
+        <span className="text-label text-text font-bold">{ownerDetail || "—"}</span>
       </div>
 
       {/* 4. Deployment Lifecycle (Figma Frame 474:230162) */}
-      <div className="pt-3.5 flex items-center justify-between">
-        <span className="text-caption text-text-secondary">v4 live since</span>
-        <span className="text-label text-text font-bold">{liveSinceText}</span>
+      <div className="pt-3.5 flex items-center justify-between gap-3">
+        <span className="text-caption text-text-secondary">{liveSinceLabel}</span>
+        <span className="text-label text-text font-bold text-right">
+          {liveSinceText ?? "Not live yet"}
+        </span>
       </div>
     </div>
   );

@@ -1,9 +1,11 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setActiveTab } from "@/store/slices/marketing-slice";
 import { LeafIcon, PhinIcon } from "@/components/icons";
+import { Megaphone, Plus } from "lucide-react";
 
 /**
  * Live Campaigns Section (Figma 474:241402, 720x278px)
@@ -11,6 +13,7 @@ import { LeafIcon, PhinIcon } from "@/components/icons";
  */
 export function LiveCampaignsSection() {
   const dispatch = useAppDispatch();
+  const router = useRouter();
   const { liveCampaigns } = useAppSelector((state) => state.marketing);
 
   return (
@@ -30,8 +33,31 @@ export function LiveCampaignsSection() {
       </div>
 
       {/* Cards Grid (Figma 474:241406, 720x240px, 2x352px cards) */}
-      <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
-        {liveCampaigns.map((camp) => {
+      {liveCampaigns.length === 0 ? (
+        <div className="w-full h-[240px] rounded-[16px] bg-white border border-[#dce2ea] p-6 flex flex-col items-center justify-center text-center gap-2.5 shadow-2xs">
+          <div className="w-10 h-10 rounded-[12px] bg-[#F5F7FA] text-[#7F8CA0] flex items-center justify-center">
+            <Megaphone className="w-5 h-5" />
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[14px] font-bold text-[#0F2340] font-manrope">
+              No live or scheduled campaigns
+            </p>
+            <p className="text-[12px] text-[#55647A] font-manrope">
+              No data record · Create a campaign to track live reach, opens, and attributed revenue.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.push("/marketing/new")}
+            className="mt-1 h-8 px-3 rounded-[10px] bg-[#1C3A66] text-white text-[12px] font-bold inline-flex items-center gap-1.5 hover:bg-[#152D4F] cursor-pointer transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Create campaign
+          </button>
+        </div>
+      ) : (
+        <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
+          {liveCampaigns.map((camp) => {
           const isMatcha = camp.theme === "matcha";
           const progressPercent = Math.min(100, Math.round((camp.currentDay / camp.totalDays) * 100));
 
@@ -132,7 +158,8 @@ export function LiveCampaignsSection() {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,8 +6,9 @@ import { LabDecisionData } from "@/types/lab";
 
 interface GraduationDecisionCardProps {
   decision: LabDecisionData;
-  onPromoteClick: () => void;
-  onExtendClick: () => void;
+  /** Omitted when there is no batch to act on; the button is then disabled. */
+  onPromoteClick?: () => void;
+  onExtendClick?: () => void;
 }
 
 export function GraduationDecisionCard({
@@ -31,7 +32,7 @@ export function GraduationDecisionCard({
           {decision.title}
         </h3>
         <span className="text-[12px] text-[#55647A]">
-          Due: {decision.dueDate} · End of 15-day pilot
+          Due: {decision.dueDate} · End of pilot
         </span>
       </div>
 
@@ -46,14 +47,16 @@ export function GraduationDecisionCard({
       </div>
 
       {/* Sensory Observation Note */}
-      <div className="p-3 rounded-[12px] bg-[#F5F7FA] border border-[#EBEFF4] flex flex-col gap-1">
-        <span className="text-[11px] font-bold text-[#55647A] uppercase tracking-wider">
-          RECIPE ADJUSTMENT NOTE
-        </span>
-        <p className="text-[12px] text-[#3F4B5E] leading-relaxed">
-          {decision.conditions}
-        </p>
-      </div>
+      {decision.conditions?.trim() && (
+        <div className="p-3 rounded-[12px] bg-[#F5F7FA] border border-[#EBEFF4] flex flex-col gap-1">
+          <span className="text-[11px] font-bold text-[#55647A] uppercase tracking-wider">
+            RECIPE ADJUSTMENT NOTE
+          </span>
+          <p className="text-[12px] text-[#3F4B5E] leading-relaxed">
+            {decision.conditions}
+          </p>
+        </div>
+      )}
 
       {/* 6 Criteria Checklist */}
       <div className="flex flex-col gap-2">
@@ -97,15 +100,17 @@ export function GraduationDecisionCard({
         <button
           type="button"
           onClick={onPromoteClick}
-          className="w-full sm:flex-1 h-9 px-4 rounded-[12px] bg-[#1C3A66] hover:bg-[#0F2340] text-label text-white flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs"
+          disabled={!onPromoteClick}
+          className="w-full sm:flex-1 h-9 px-4 rounded-[12px] bg-[#1C3A66] hover:bg-[#0F2340] text-label text-white flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs disabled:cursor-not-allowed disabled:opacity-60"
         >
           <Award className="h-4 w-4" />
-          <span>Promote from 1 Nov</span>
+          <span>Promote to menu</span>
         </button>
         <button
           type="button"
           onClick={onExtendClick}
-          className="w-full sm:w-auto h-9 px-4 rounded-[12px] border border-[#dce2ea] bg-white hover:bg-[#f5f7fa] text-label text-[#0F2340] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+          disabled={!onExtendClick}
+          className="w-full sm:w-auto h-9 px-4 rounded-[12px] border border-[#dce2ea] bg-white hover:bg-[#f5f7fa] text-label text-[#0F2340] flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs disabled:cursor-not-allowed disabled:opacity-60"
         >
           <Calendar className="h-3.5 w-3.5 text-[#55647A]" />
           <span>Extend pilot</span>

@@ -29,7 +29,7 @@ export function ComingSoonModule({
   plannedRelease = "Q4 2026 Enterprise Release",
 }: ComingSoonModuleProps) {
   return (
-    <div className="max-w-4xl mx-auto py-10 px-4 sm:px-6">
+    <div className="w-full py-10">
       {/* Breadcrumb Hierarchy */}
       <div className="flex items-center gap-2 text-xs font-semibold text-[#7F8CA0] uppercase tracking-wider mb-6">
         <Link href="/" className="hover:text-[#1C3A66] transition-colors">

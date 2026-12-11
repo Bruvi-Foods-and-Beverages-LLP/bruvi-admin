@@ -6,6 +6,8 @@ export const metadata: Metadata = {
   description: "Blind cycle count variance review and manager approval.",
 };
 
-export default function StockCountPage() {
-  return <StockCountView />;
+export default async function StockCountPage({ searchParams }: { searchParams: Promise<{ store?: string; count?: string; new?: string }> }) {
+  const { store, count, new: newCount } = await searchParams;
+  return <StockCountView key={`${store ?? ""}:${count ?? newCount ?? ""}`} initialStoreId={store}
+    initialCountId={count ?? (newCount === "1" ? null : undefined)} />;
 }

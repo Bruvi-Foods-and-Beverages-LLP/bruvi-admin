@@ -3,35 +3,66 @@
 import * as React from "react";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { Button } from "@/components/ui/button";
+import { useMutation } from "@tanstack/react-query";
+import { ModuleQueryBody } from "@/components/feedback/module-state";
+import { apiClient } from "@/lib/api/client";
+import { useWorkspaceSettingsForm } from "@/lib/settings/use-workspace-settings";
 import { WordmarkIcon } from "@/components/icons";
 
-const BRAND_SWATCHES = [
-  { name: "Navy", className: "bg-primary" },
-  { name: "Sky", className: "bg-accent" },
-  { name: "Ice", className: "bg-surface-brand border border-border" },
-  { name: "Cream", className: "bg-surface-warm border border-border" },
-  { name: "Coffee", className: "bg-category-coffee" },
-  { name: "Matcha", className: "bg-category-matcha" },
-];
+const TYPE_SAMPLE_CLASS = {
+  display: "text-price-m text-text",
+  body: "text-body-s text-text",
+  overline: "text-overline-l text-text",
+} as const;
+
+/** Light swatches (Ice, Cream) need a hairline so they read against the white card. */
+function isLight(hex: string) {
+  const n = Number.parseInt(hex.replace("#", ""), 16);
+  if (Number.isNaN(n)) return false;
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 200;
+}
 
 /**
- * A151 Settings — Brand (Figma node 474:258122)
+ * A151 Settings — Brand (Figma node 829:313743)
  */
 export function SettingsBrandView() {
-  const [receiptFooter, setReceiptFooter] = React.useState(
-    "Cảm ơn! Thank you for brewing with BRUVI. Rate today's cup in the app and earn 20 points."
-  );
-  const [navyLogoUrl, setNavyLogoUrl] = React.useState("");
-  const [whiteLogoUrl, setWhiteLogoUrl] = React.useState("");
-  const [toast, setToast] = React.useState<string | null>(null);
-
+  const settings = useWorkspaceSettingsForm("brand", {
+    receiptFooter: "",
+    navyLogo: null as string | null,
+    whiteLogo: null as string | null,
+  });
+  const { value, query, draft, save } = settings;
+  const [uploaded, setUploaded] = React.useState<
+    Partial<Record<"navy" | "white", string>>
+  >({});
+  const [notice, setNotice] = React.useState("");
   const navyInputRef = React.useRef<HTMLInputElement | null>(null);
   const whiteInputRef = React.useRef<HTMLInputElement | null>(null);
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
-  };
+  const previewRef = React.useRef<HTMLElement | null>(null);
+  const upload = useMutation({
+    mutationFn: ({ slot, file }: { slot: "navy" | "white"; file: File }) => {
+      const body = new FormData();
+      body.append("file", file);
+      return apiClient.upload<{ path: string; url: string }>(
+        `/admin/settings/brand/assets/${slot}`,
+        body,
+      );
+    },
+    onSuccess(asset, { slot }) {
+      settings.change((previous) => ({
+        ...previous,
+        [slot === "navy" ? "navyLogo" : "whiteLogo"]: asset.path,
+      }));
+      setUploaded((previous) => ({ ...previous, [slot]: asset.url }));
+      setNotice("Logo uploaded. Publish brand to save the change.");
+    },
+  });
+  const navyLogoUrl = uploaded.navy ?? query.data?.assets?.navy;
+  const whiteLogoUrl = uploaded.white ?? query.data?.assets?.white;
+  const receiptFooter = value.receiptFooter;
+  const tokens = query.data?.tokens;
+  const busy = !query.data || upload.isPending || save.isPending;
 
   return (
     <SettingsShell
@@ -44,25 +75,63 @@ export function SettingsBrandView() {
             type="button"
             variant="workspace"
             size="compact"
-            onClick={() => showToast("Customer app brand preview opened")}
+            onClick={() => {
+              previewRef.current?.scrollIntoView({ block: "nearest" });
+              previewRef.current?.focus();
+            }}
           >
             Preview app
           </Button>
+          {draft && (
+            <Button
+              size="compact"
+              variant="workspace"
+              disabled={busy}
+              onClick={() => {
+                settings.discard();
+                setUploaded({});
+                setNotice("");
+              }}
+            >
+              Discard
+            </Button>
+          )}
           <Button
             type="button"
             variant="default"
             size="compact"
-            onClick={() => showToast("Brand assets & receipt footer published")}
+            disabled={!draft || busy}
+            onClick={() => {
+              if (draft)
+                save.mutate(draft, {
+                  onSuccess() {
+                    setUploaded({});
+                    setNotice("Workspace brand saved.");
+                  },
+                });
+            }}
           >
-            Publish brand
+            {save.isPending ? "Publishing…" : "Publish brand"}
           </Button>
         </>
       }
     >
-      {toast && (
-        <div className="fixed top-20 right-6 z-50 rounded-[12px] bg-primary px-4 py-2.5 text-caption-bold text-white shadow-floating">
-          {toast}
-        </div>
+      {(query.isPending || query.error) && (
+        <ModuleQueryBody
+          error={query.error}
+          retry={() => void query.refetch()}
+          label="Loading brand settings"
+        />
+      )}
+      {notice && (
+        <p role="status" className="mb-4 text-sm text-text">
+          {notice}
+        </p>
+      )}
+      {(save.error || upload.error) && (
+        <p role="alert" className="mb-4 text-sm text-error">
+          {(save.error ?? upload.error)?.message}
+        </p>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
@@ -73,7 +142,7 @@ export function SettingsBrandView() {
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-title text-text">Logo</h2>
               <span className="text-caption text-text-muted">
-                PNG or SVG · min 1200 px wide
+                PNG · min 1200 px wide
               </span>
             </div>
 
@@ -82,7 +151,11 @@ export function SettingsBrandView() {
                 <div className="h-24 bg-background-subtle flex items-center justify-center p-4">
                   {navyLogoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={navyLogoUrl} alt="Navy logo" className="max-h-12 object-contain" />
+                    <img
+                      src={navyLogoUrl}
+                      alt="Navy logo"
+                      className="max-h-12 object-contain"
+                    />
                   ) : (
                     <WordmarkIcon size={32} className="text-primary" />
                   )}
@@ -92,15 +165,17 @@ export function SettingsBrandView() {
                   <input
                     ref={navyInputRef}
                     type="file"
-                    accept="image/png,image/svg+xml"
+                    accept="image/png"
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) setNavyLogoUrl(URL.createObjectURL(f));
+                      if (f) upload.mutate({ slot: "navy", file: f });
+                      e.target.value = "";
                     }}
                   />
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() => navyInputRef.current?.click()}
                     className="text-label text-primary hover:underline cursor-pointer"
                   >
@@ -113,7 +188,11 @@ export function SettingsBrandView() {
                 <div className="h-24 bg-surface-inverse flex items-center justify-center p-4 text-white">
                   {whiteLogoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={whiteLogoUrl} alt="White logo" className="max-h-12 object-contain" />
+                    <img
+                      src={whiteLogoUrl}
+                      alt="White logo"
+                      className="max-h-12 object-contain"
+                    />
                   ) : (
                     <WordmarkIcon size={32} className="text-white" />
                   )}
@@ -123,15 +202,17 @@ export function SettingsBrandView() {
                   <input
                     ref={whiteInputRef}
                     type="file"
-                    accept="image/png,image/svg+xml"
+                    accept="image/png"
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) setWhiteLogoUrl(URL.createObjectURL(f));
+                      if (f) upload.mutate({ slot: "white", file: f });
+                      e.target.value = "";
                     }}
                   />
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() => whiteInputRef.current?.click()}
                     className="text-label text-primary hover:underline cursor-pointer"
                   >
@@ -147,17 +228,25 @@ export function SettingsBrandView() {
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-title text-text">Brand colours</h2>
               <span className="text-caption text-text-muted">
-                Synced from design tokens · read-only
+                Synced from {tokens?.source ?? "design tokens"} · read-only
               </span>
             </div>
 
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-              {BRAND_SWATCHES.map((sw) => (
-                <div key={sw.name} className="flex flex-col items-center gap-1.5">
-                  <div className={`w-full h-12 rounded-[10px] ${sw.className}`} />
-                  <span className="text-caption text-text">{sw.name}</span>
+              {(tokens?.palette ?? []).map((sw) => (
+                <div key={sw.name} className="flex flex-col items-start gap-1.5">
+                  <div
+                    title={sw.hex}
+                    style={{ backgroundColor: sw.hex }}
+                    className={`w-full h-14 rounded-[10px] ${isLight(sw.hex) ? "border border-border" : ""}`}
+                  />
+                  <span className="text-label text-text">{sw.name}</span>
                 </div>
               ))}
+              {!tokens &&
+                Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="h-14 rounded-[10px] bg-background-subtle animate-pulse" />
+                ))}
             </div>
           </section>
 
@@ -165,37 +254,26 @@ export function SettingsBrandView() {
           <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-title text-text">Typography</h2>
-              <span className="text-caption text-text-muted">3 families</span>
+              <span className="text-caption text-text-muted">
+                {tokens ? `${tokens.typography.length} families` : "\u00a0"}
+              </span>
             </div>
 
             <div className="divide-y divide-border">
-              <div className="py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
-                <div className="w-28 shrink-0 flex flex-col">
-                  <span className="text-label text-text">Archivo</span>
-                  <span className="text-caption text-text-muted">Display</span>
+              {(tokens?.typography ?? []).map((font) => (
+                <div
+                  key={font.family}
+                  className="py-3.5 last:pb-0 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6"
+                >
+                  <div className="w-28 shrink-0 flex flex-col">
+                    <span className="text-label text-text">{font.family}</span>
+                    <span className="text-caption text-text-muted">{font.role}</span>
+                  </div>
+                  <span className={TYPE_SAMPLE_CLASS[font.style] ?? TYPE_SAMPLE_CLASS.body}>
+                    {font.sample}
+                  </span>
                 </div>
-                <span className="text-price-m text-text">Bold cup, ₹240</span>
-              </div>
-
-              <div className="py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
-                <div className="w-28 shrink-0 flex flex-col">
-                  <span className="text-label text-text">Manrope</span>
-                  <span className="text-caption text-text-muted">UI · body</span>
-                </div>
-                <span className="text-body-s text-text">
-                  Your cold brew is ready at the counter.
-                </span>
-              </div>
-
-              <div className="pt-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
-                <div className="w-28 shrink-0 flex flex-col">
-                  <span className="text-label text-text">Libre Caslon</span>
-                  <span className="text-caption text-text-muted">Overlines</span>
-                </div>
-                <span className="text-overline-l text-text">
-                  VIETNAMESE COFFEE · BENGALURU
-                </span>
-              </div>
+              ))}
             </div>
           </section>
         </div>
@@ -203,39 +281,60 @@ export function SettingsBrandView() {
         {/* Right Column */}
         <div className="flex flex-col gap-6">
           {/* App icon & splash Card */}
-          <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
+          <section
+            ref={previewRef}
+            tabIndex={-1}
+            className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4"
+          >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-title text-text">App icon &amp; splash</h2>
-              <button
-                type="button"
-                onClick={() => showToast("App icon replacement queued")}
-                className="text-label text-primary hover:underline cursor-pointer"
+              <span
+                className="text-label text-text-muted"
+                title="The app icon and splash ship with an app release"
               >
                 Replace
-              </button>
+              </span>
             </div>
 
-            <div className="flex items-start gap-4">
-              <div className="w-28 h-40 rounded-[12px] bg-surface-inverse text-white p-3 flex flex-col items-center justify-between shrink-0">
-                <span />
-                <WordmarkIcon size={20} className="text-white" />
-                <span className="text-overline text-text-inverse-secondary">
-                  DAILY DRIP
+            {/* Figma 829:314059 — splash 120×160 and icon 120×120, bottom-aligned, 20px apart */}
+            <div className="flex items-end gap-5">
+              <div className="flex h-40 w-[120px] shrink-0 flex-col items-center justify-between rounded-[12px] bg-primary px-2 pt-14 pb-3">
+                {whiteLogoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={whiteLogoUrl}
+                    alt="Splash wordmark"
+                    className="h-[23px] w-24 object-contain"
+                  />
+                ) : (
+                  <WordmarkIcon size={20} className="text-white" />
+                )}
+                <span className="font-caslon text-[11px] leading-[14px] font-bold tracking-[0.44px] text-brand-sky uppercase">
+                  {tokens?.app.splashTagline ?? ""}
                 </span>
               </div>
 
-              <div className="flex flex-col gap-2 min-w-0">
-                <div className="h-20 w-20 rounded-[16px] bg-surface-inverse text-white flex items-center justify-center shadow-raised">
-                  <WordmarkIcon size={24} className="text-white" />
+              <div className="flex min-w-0 flex-1 flex-col gap-4">
+                <div className="flex size-[120px] items-center justify-center overflow-hidden rounded-[16px] bg-primary shadow-raised">
+                  {tokens?.app.iconUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={tokens.app.iconUrl}
+                      alt={`${tokens.app.name} app icon`}
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-caption-bold text-text-inverse-secondary">N/A</span>
+                  )}
                 </div>
-                <div className="flex flex-col">
-                  <span className="text-label text-text">BRUVI</span>
-                  <span className="text-caption text-text-muted">
-                    iOS 1024 px · Android adaptive
+                <div className="flex flex-col gap-1">
+                  <span className="text-label text-text">{tokens?.app.name ?? ""}</span>
+                  <span className="text-caption text-text-secondary">
+                    {tokens?.app.iconSpec ?? ""}
                   </span>
                 </div>
-                <p className="text-caption text-text-muted">
-                  Splash: navy background, white wordmark, sky tagline. Ships with app v4.12.
+                <p className="text-caption text-text-secondary">
+                  {tokens?.app.splashNote ?? ""}
                 </p>
               </div>
             </div>
@@ -247,12 +346,18 @@ export function SettingsBrandView() {
             <textarea
               maxLength={140}
               value={receiptFooter}
-              onChange={(e) => setReceiptFooter(e.target.value)}
+              disabled={busy}
+              onChange={(e) =>
+                settings.change((previous) => ({
+                  ...previous,
+                  receiptFooter: e.target.value,
+                }))
+              }
               aria-label="Receipt footer"
               className="w-full min-h-24 rounded-[12px] border border-border-input bg-surface px-3.5 py-2.5 text-body-s text-text outline-none resize-none focus:border-2 focus:border-primary"
             />
             <div className="flex items-center justify-between text-caption text-text-muted">
-              <span>Printed on POS and e-receipts</span>
+              <span>Saved as the workspace receipt footer</span>
               <span className="tnum">{receiptFooter.length} / 140</span>
             </div>
           </section>

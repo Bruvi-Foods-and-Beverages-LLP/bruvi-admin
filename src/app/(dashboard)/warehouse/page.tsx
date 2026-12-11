@@ -7,6 +7,15 @@ export const metadata: Metadata = {
     "Central depot stock value, dock schedule, zone pallet capacity, and operational alerts.",
 };
 
-export default function WarehousePage() {
-  return <WarehouseOverviewView />;
+export default async function WarehousePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ location_id?: string | string[] }>;
+}) {
+  const { location_id } = await searchParams;
+  return (
+    <WarehouseOverviewView
+      locationId={Array.isArray(location_id) ? location_id[0] : location_id}
+    />
+  );
 }

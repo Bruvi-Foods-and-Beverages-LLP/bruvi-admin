@@ -6,7 +6,7 @@ import { MessageSquare } from "lucide-react";
 interface VersionReasonCardProps {
   title: string;
   description: string;
-  avgSweetness: number;
+  avgSweetness: number | null;
   maxSweetness?: number;
 }
 
@@ -19,7 +19,7 @@ export function VersionReasonCard({
   title,
   description,
   avgSweetness,
-  maxSweetness = 5,
+  maxSweetness = 10,
 }: VersionReasonCardProps) {
   return (
     <div className="w-full rounded-[16px] bg-surface-warm border border-border p-5 flex items-center justify-between gap-4 shadow-2xs select-none">
@@ -34,7 +34,7 @@ export function VersionReasonCard({
             Reason for change
           </span>
           <h2 className="text-title text-text font-bold mt-0.5 leading-snug">
-            {title}
+            {title || "No reason given"}
           </h2>
           <p className="text-caption text-text-secondary leading-relaxed mt-0.5 line-clamp-2">
             {description}
@@ -43,12 +43,13 @@ export function VersionReasonCard({
       </div>
 
       {/* Right: Metric Rating Box (Figma Frame 474:230372) */}
+      {/* Always shown so the card keeps its shape; "—" until tasters rate this version. */}
       <div className="flex flex-col items-end shrink-0 pl-4 border-l border-border/60">
         <span className="text-display-s text-text font-display leading-none">
-          {avgSweetness.toFixed(1)}
+          {avgSweetness !== null ? avgSweetness.toFixed(1) : "—"}
         </span>
         <span className="text-caption text-text-secondary mt-1 whitespace-nowrap">
-          avg sweetness / {maxSweetness}
+          {avgSweetness !== null ? `avg sweetness / ${maxSweetness}` : "No ratings yet"}
         </span>
       </div>
     </div>

@@ -39,7 +39,7 @@ export default function DashboardPage() {
 
   if (isLoading && !feed) {
     return (
-      <div className="max-w-[1136px] mx-auto w-full flex flex-col gap-6 animate-pulse py-2">
+      <div className="w-full flex flex-col gap-6 animate-pulse py-2">
         {/* Header Skeleton */}
         <div className="flex justify-between items-end">
           <div className="space-y-2">
@@ -72,7 +72,7 @@ export default function DashboardPage() {
 
   if (error && !feed) {
     return (
-      <div className="max-w-[1136px] mx-auto w-full py-16 text-center space-y-4">
+      <div className="w-full py-16 text-center space-y-4">
         <div className="text-red-600 font-sans font-bold text-lg">
           Failed to load HQ Dashboard: {error}
         </div>
@@ -87,7 +87,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="max-w-[1136px] mx-auto w-full flex flex-col gap-6 py-2">
+    <div className="w-full flex flex-col gap-6 py-2">
       {/* 1. Header with greeting and actions */}
       <DashboardHeader
         greeting={feed?.greeting}

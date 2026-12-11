@@ -77,6 +77,23 @@ export const CatalogApi = {
   },
 
   /**
+   * Publish, schedule, or save draft for a product version
+   */
+  async publishProductVersion(
+    id: string,
+    payload: {
+      mode: "NOW" | "SCHEDULE" | "DRAFT";
+      basePricePaise: number;
+      taxRatePercent: number;
+      hsnCode?: string | null;
+      scheduledFor?: string | null;
+      versionNote?: string | null;
+    },
+  ): Promise<ProductDetail> {
+    return apiClient.post<ProductDetail>(`/admin/catalog/products/${id}/version`, payload);
+  },
+
+  /**
    * Archive / Soft-delete a product
    */
   async archiveProduct(id: string): Promise<{ success: boolean; message: string }> {

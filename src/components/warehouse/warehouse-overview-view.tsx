@@ -8,23 +8,53 @@ import {
   WarehouseModuleHeader,
   WarehouseTabBar,
 } from "@/components/warehouse/warehouse-header-and-tabs";
+import { TableEmptyRow } from "@/components/feedback/empty-state";
+import { InventoryEmptyState } from "@/components/inventory/inventory-query-state";
+import { WarehouseDepotPicker } from "@/components/warehouse/warehouse-depot-picker";
 import {
-  DOCK_SCHEDULE_ROWS,
-  WAREHOUSE_ALERTS,
-  ZONE_CAPACITIES,
-} from "@/lib/warehouse/mock-warehouse-data";
-import { DockScheduleStatus } from "@/types/warehouse";
+  WarehouseReadNotice,
+  type WarehouseReadState,
+} from "@/components/warehouse/warehouse-read-state";
+import {
+  useWarehouseDashboard,
+  useWarehouseDepot,
+  warehouseHref,
+  warehouseUnavailable,
+  warehouseAccessDenied,
+  type WarehouseAppointment,
+} from "@/lib/warehouse/use-warehouse";
 import { cn } from "@/lib/utils/cn";
+import { formatCompactStockValue } from "@/lib/utils/formatters";
+import { formatPaise } from "@/lib/utils/money";
+import { WarehouseRecordLink } from "./warehouse-workspace";
 
-function DockStatusPill({ status }: { status: DockScheduleStatus }) {
+function dockStatus(row: WarehouseAppointment) {
+  if (
+    row.transfer_status &&
+    ["in_transit", "partially_received", "received"].includes(
+      row.transfer_status,
+    )
+  )
+    return "Dispatched";
+  if (row.pick_status === "packed") return "Packed";
+  if (row.pick_status === "picking") return "Picking";
+  if (row.status === "completed") return "Completed";
+  if (row.status === "arrived") return "Arrived";
+  return row.purchase_order_id ? "Expected" : "Scheduled";
+}
+
+function DockStatusPill({ status }: { status: ReturnType<typeof dockStatus> }) {
   return (
     <span
       className={cn(
         "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap",
-        status === "Received" && "bg-success-surface text-success",
+        status === "Completed" && "bg-success-surface text-success",
         status === "Dispatched" && "bg-info-surface text-info",
-        status === "Picking" && "bg-warning-surface text-warning",
-        (status === "Packed" || status === "Scheduled" || status === "Expected") &&
+        (status === "Picking" || status === "Arrived") &&
+          "bg-warning-surface text-warning",
+        (status === "Packed" ||
+          status === "Scheduled" ||
+          status === "Expected") &&
           "bg-background-subtle text-text-secondary border border-border",
       )}
     >
@@ -33,28 +63,125 @@ function DockStatusPill({ status }: { status: DockScheduleStatus }) {
   );
 }
 
-export function WarehouseOverviewView() {
+const count = new Intl.NumberFormat("en-IN");
+
+export function WarehouseOverviewView({
+  locationId,
+}: { locationId?: string } = {}) {
+  const { sitesQuery, sites, site, unavailable } =
+    useWarehouseDepot(locationId);
+  const dashboard = useWarehouseDashboard(site);
+  const data = dashboard.data;
+  const stockValueMinor = data?.catalog_value_minor;
   const [directionFilter, setDirectionFilter] = React.useState<
     "all" | "inbound" | "outbound"
   >("all");
 
-  const filteredSchedule = React.useMemo(() => {
-    if (directionFilter === "all") return DOCK_SCHEDULE_ROWS;
-    return DOCK_SCHEDULE_ROWS.filter((r) => r.direction === directionFilter);
-  }, [directionFilter]);
+  const schedule = data?.dock_appointments ?? [];
+  const inbound = schedule.filter((row) => row.purchase_order_id);
+  const outbound = schedule.filter((row) => row.transfer_id);
+  const completedInbound = inbound.filter(
+    (row) => row.status === "completed",
+  ).length;
+  const dispatched = outbound.filter(
+    (row) => dockStatus(row) === "Dispatched",
+  ).length;
+  const filteredSchedule =
+    directionFilter === "inbound"
+      ? inbound
+      : directionFilter === "outbound"
+        ? outbound
+        : schedule;
+  const timezone = data?.site.time_zone ?? "UTC";
+  const time = new Intl.DateTimeFormat("en-IN", {
+    timeZone: timezone,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+  const asOf = data ? time.format(new Date(data.as_of)) : "";
+  const localDate = data
+    ? new Intl.DateTimeFormat("en-IN", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      }).format(new Date(`${data.local_date}T00:00:00Z`))
+    : "";
+  const nextAppointment = data
+    ? schedule.findIndex(
+        (row) => Date.parse(row.starts_at) > Date.parse(data.as_of),
+      )
+    : -1;
+
+  const state: WarehouseReadState | null =
+    sitesQuery.isPending || (site && dashboard.isPending)
+      ? "loading"
+      : unavailable || warehouseUnavailable(dashboard.error)
+        ? "unavailable"
+        : warehouseAccessDenied(sitesQuery.error ?? dashboard.error)
+          ? "access-denied"
+          : sitesQuery.isError || dashboard.isError
+            ? "error"
+            : !site
+              ? "no-depots"
+              : null;
+
+  const alerts = data
+    ? [
+        ...(data.low_stock_skus > 0
+          ? [
+              {
+                id: "low-stock",
+                title: `${count.format(data.low_stock_skus)} SKUs below reorder point`,
+                subtitle: "Review available stock at this depot.",
+                tone: "warning",
+              },
+            ]
+          : []),
+        ...(data.expiring_lots > 0
+          ? [
+              {
+                id: "expiring",
+                title: `${count.format(data.expiring_lots)} batches expire within 30 days`,
+                subtitle: "Review batch expiry in warehouse stock.",
+                tone: "primary",
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const showCount = (value: number | undefined) =>
+    value === undefined ? "—" : count.format(value);
+  const retry = () =>
+    void (sitesQuery.isError ? sitesQuery.refetch() : dashboard.refetch());
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+    <div className="w-full flex flex-col gap-6 pb-12">
       <WarehouseModuleHeader
-        overline="WH-BLR-01 · HOSUR ROAD · UPDATED 9:41 AM"
+        overline={
+          site
+            ? `${site.code} · ${site.name}${asOf ? ` · Updated ${asOf}` : ""}`
+            : "Warehouse & Logistics"
+        }
         title="Warehouse"
         actions={
           <>
-            <Button asChild variant="workspace" size="compact">
-              <Link href="/warehouse/receiving">Receive goods</Link>
+            <WarehouseDepotPicker
+              sites={sites}
+              site={site}
+              unavailable={unavailable}
+              path="/warehouse"
+            />
+            <Button variant="workspace" size="compact" asChild>
+              <Link href={warehouseHref("/warehouse/receiving", site?.id)}>
+                Receiving
+              </Link>
             </Button>
             <Button asChild size="compact">
-              <Link href="/warehouse/purchase-orders/new">
+              <Link
+                href={warehouseHref("/warehouse/purchase-orders/new", site?.id)}
+              >
                 New purchase order
               </Link>
             </Button>
@@ -62,19 +189,26 @@ export function WarehouseOverviewView() {
         }
       />
 
-      <WarehouseTabBar active="overview" />
+      <WarehouseTabBar active="overview" locationId={site?.id} />
 
       {/* 6-Card KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5">
-        <Card className="bg-surface-inverse border-surface-inverse text-text-inverse p-4 sm:col-span-2 lg:col-span-1 flex flex-col justify-between gap-2">
+        <Card className="@container min-w-0 bg-surface-inverse border-surface-inverse text-text-inverse p-4 sm:col-span-2 lg:col-span-1 flex flex-col justify-between gap-2">
           <span className="text-[12px] font-medium text-text-inverse-secondary">
             Stock value
           </span>
-          <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-white">
-            ₹38.6 L
+          <span
+            className="font-display text-[clamp(1.125rem,16cqi,2rem)] leading-tight font-extrabold tracking-[-0.96px] tnum text-white"
+            title={stockValueMinor == null ? undefined : formatPaise(stockValueMinor)}
+          >
+            {stockValueMinor == null
+              ? "—"
+              : formatCompactStockValue(stockValueMinor / 100)}
           </span>
           <span className="text-[11px] text-text-inverse-muted">
-            At landed cost · 214 SKUs
+            {data?.catalog_value_minor == null
+              ? "Valuation unavailable"
+              : `At catalogue cost · ${showCount(data.stock_skus)} SKUs`}
           </span>
         </Card>
 
@@ -83,10 +217,12 @@ export function WarehouseOverviewView() {
             Active SKUs
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            214
+            {showCount(data?.stock_skus)}
           </span>
           <span className="text-[11px] text-text-muted">
-            9 below reorder point
+            {data
+              ? `${showCount(data.low_stock_skus)} below reorder point`
+              : "—"}
           </span>
         </Card>
 
@@ -95,10 +231,10 @@ export function WarehouseOverviewView() {
             Open POs
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            6
+            {showCount(data?.open_purchase_orders)}
           </span>
           <span className="text-[11px] text-text-muted tnum">
-            ₹6.98 L open value
+            {data ? "Orders in progress" : "—"}
           </span>
         </Card>
 
@@ -107,10 +243,12 @@ export function WarehouseOverviewView() {
             Inbound today
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            2
+            {data ? inbound.length : "—"}
           </span>
           <span className="text-[11px] text-text-muted">
-            1 received · 1 due 3 pm
+            {data
+              ? `${completedInbound} completed · ${inbound.length - completedInbound} to go`
+              : "—"}
           </span>
         </Card>
 
@@ -119,10 +257,12 @@ export function WarehouseOverviewView() {
             Transfers out
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            7
+            {data ? outbound.length : "—"}
           </span>
           <span className="text-[11px] text-text-muted">
-            1 dispatched · 6 to go
+            {data
+              ? `${dispatched} dispatched · ${outbound.length - dispatched} to go`
+              : "—"}
           </span>
         </Card>
 
@@ -131,10 +271,10 @@ export function WarehouseOverviewView() {
             Expiring ≤ 30 days
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            3
+            {showCount(data?.expiring_lots)}
           </span>
           <span className="text-[11px] text-warning font-medium tnum">
-            batches · ₹24,600 at cost
+            {data ? "Batches on hand" : "—"}
           </span>
         </Card>
       </div>
@@ -149,15 +289,20 @@ export function WarehouseOverviewView() {
                 Today’s dock schedule
               </h2>
               <p className="text-[12px] text-text-muted">
-                2 inbound · 7 outbound · Fri 2 Oct
+                {data
+                  ? `${inbound.length} inbound · ${outbound.length} outbound · ${localDate}`
+                  : "—"}
               </p>
             </div>
 
             <div className="flex items-center gap-3 text-[12px] font-semibold">
               <button
                 type="button"
+                disabled={!data}
                 onClick={() =>
-                  setDirectionFilter((d) => (d === "inbound" ? "all" : "inbound"))
+                  setDirectionFilter((d) =>
+                    d === "inbound" ? "all" : "inbound",
+                  )
                 }
                 className={cn(
                   "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-colors cursor-pointer",
@@ -171,6 +316,7 @@ export function WarehouseOverviewView() {
               </button>
               <button
                 type="button"
+                disabled={!data}
                 onClick={() =>
                   setDirectionFilter((d) =>
                     d === "outbound" ? "all" : "outbound",
@@ -201,55 +347,107 @@ export function WarehouseOverviewView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredSchedule.map((row) => (
+                {state && (
+                  <tr>
+                    <td colSpan={5}>
+                      <WarehouseReadNotice
+                        compact
+                        state={state}
+                        retry={retry}
+                      />
+                    </td>
+                  </tr>
+                )}
+                {!state && !filteredSchedule.length && (
+                  <TableEmptyRow
+                    colSpan={5}
+                    title={
+                      directionFilter === "all"
+                        ? "No dock appointments today"
+                        : `No ${directionFilter} appointments today`
+                    }
+                    description="Scheduled depot arrivals and departures will appear here."
+                    actionLabel={
+                      directionFilter !== "all"
+                        ? "Show all appointments"
+                        : undefined
+                    }
+                    onAction={
+                      directionFilter !== "all"
+                        ? () => setDirectionFilter("all")
+                        : undefined
+                    }
+                  />
+                )}
+                {filteredSchedule.map((row, index) => (
                   <React.Fragment key={row.id}>
-                    {row.showNowMarkerBefore && directionFilter === "all" && (
-                      <tr>
-                        <td colSpan={5} className="py-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-extrabold text-error tracking-wider uppercase whitespace-nowrap tnum">
-                              Now 9:41
-                            </span>
-                            <div className="h-px flex-1 bg-error/60" />
-                          </div>
-                        </td>
-                      </tr>
-                    )}
+                    {nextAppointment > 0 &&
+                      index === nextAppointment &&
+                      directionFilter === "all" && (
+                        <tr>
+                          <td colSpan={5} className="py-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-extrabold text-error tracking-wider uppercase whitespace-nowrap tnum">
+                                Now {asOf}
+                              </span>
+                              <div className="h-px flex-1 bg-error/60" />
+                            </div>
+                          </td>
+                        </tr>
+                      )}
                     <tr className="hover:bg-background-subtle/60 transition-colors">
                       <td className="py-3 pr-2 text-[12px] font-semibold text-text tnum whitespace-nowrap">
                         <span className="inline-flex items-center gap-2">
                           <span
                             className={cn(
                               "h-2 w-2 rounded-full shrink-0",
-                              row.direction === "inbound"
+                              row.purchase_order_id
                                 ? "bg-category-coffee"
                                 : "bg-primary",
                             )}
                           />
-                          {row.time}
+                          {time.format(new Date(row.starts_at))}
                         </span>
                       </td>
                       <td className="py-3 px-2 text-[13px] font-extrabold text-text tnum whitespace-nowrap">
-                        <Link
-                          href={row.href}
-                          className="hover:text-primary hover:underline underline-offset-2"
-                        >
-                          {row.ref}
-                        </Link>
+                        {row.purchase_order_id ? (
+                          <WarehouseRecordLink
+                            path={`/warehouse/purchase-orders/${row.purchase_order_id}`}
+                            siteId={site?.id}
+                          >
+                            {row.reference ?? "Purchase order"}
+                          </WarehouseRecordLink>
+                        ) : row.transfer_id ? (
+                          <WarehouseRecordLink
+                            path={`/warehouse/transfers?transfer_id=${row.transfer_id}`}
+                            siteId={site?.id}
+                          >
+                            {row.transfer_id.slice(0, 8).toUpperCase()}
+                          </WarehouseRecordLink>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="py-3 px-2">
                         <p className="text-[13px] font-bold text-text">
-                          {row.partyTitle}
+                          {row.party_name
+                            ? `${row.transfer_id ? "→ " : ""}${row.party_name}`
+                            : "—"}
                         </p>
                         <p className="text-[11px] text-text-muted">
-                          {row.contentsSubtitle}
+                          {row.transfer_id
+                            ? "Outbound transfer"
+                            : "Supplier delivery"}
                         </p>
                       </td>
                       <td className="py-3 px-2 text-[12px] text-text-secondary whitespace-nowrap">
-                        {row.dockVehicle}
+                        {row.dock_code}
+                        {row.vehicle_reference
+                          ? ` · ${row.vehicle_reference}`
+                          : ""}
                       </td>
                       <td className="py-3 pl-2 text-right">
-                        <DockStatusPill status={row.status} />
+                        <DockStatusPill status={dockStatus(row)} />
                       </td>
                     </tr>
                   </React.Fragment>
@@ -272,37 +470,43 @@ export function WarehouseOverviewView() {
             </div>
 
             <div className="flex flex-col gap-4">
-              {ZONE_CAPACITIES.map((zone) => (
+              {state && (
+                <WarehouseReadNotice compact state={state} retry={retry} />
+              )}
+              {!state && !data?.zones.length && (
+                <InventoryEmptyState
+                  compact
+                  icon="warehouse"
+                  title="No zones configured"
+                  description="Configured storage zones will appear here."
+                />
+              )}
+              {data?.zones.map((zone) => (
                 <div key={zone.id} className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-[13px]">
-                    <span className="font-bold text-text">{zone.name}</span>
+                    <span className="font-bold text-text">
+                      {zone.name} · {zone.code}
+                    </span>
                     <div className="flex items-center gap-3 tnum">
                       <span className="text-[12px] text-text-muted">
-                        {zone.used} / {zone.total} · {zone.tempLabel}
+                        {zone.configured_pallet_positions == null
+                          ? "Capacity unavailable"
+                          : `${zone.configured_pallet_positions} positions`}
+                        {zone.temperature_c != null &&
+                          ` · ${zone.temperature_c} °C`}
                       </span>
                       <span
-                        className={cn(
-                          "font-extrabold",
-                          zone.tone === "warning"
-                            ? "text-warning"
-                            : "text-text",
-                        )}
+                        className="font-extrabold text-text"
+                        title="Occupancy has not been measured"
                       >
-                        {zone.percent}%
+                        —
                       </span>
                     </div>
                   </div>
-                  <div className="h-2 w-full rounded-full bg-background-subtle overflow-hidden">
-                    <div
-                      className={cn(
-                        "h-full rounded-full",
-                        zone.tone === "warning" && "bg-warning",
-                        zone.tone === "primary" && "bg-primary",
-                        zone.tone === "accent" && "bg-accent",
-                      )}
-                      style={{ width: `${zone.percent}%` }}
-                    />
-                  </div>
+                  <div
+                    className="h-2 w-full rounded-full bg-background-subtle overflow-hidden"
+                    title="Occupancy has not been measured"
+                  />
                 </div>
               ))}
             </div>
@@ -314,12 +518,23 @@ export function WarehouseOverviewView() {
                 Alerts
               </h2>
               <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-error text-white px-1.5 text-[11px] font-extrabold tnum">
-                {WAREHOUSE_ALERTS.length}
+                {data ? alerts.length : "—"}
               </span>
             </div>
 
             <div className="flex flex-col divide-y divide-border">
-              {WAREHOUSE_ALERTS.map((alert) => (
+              {state && (
+                <WarehouseReadNotice compact state={state} retry={retry} />
+              )}
+              {!state && alerts.length === 0 && (
+                <InventoryEmptyState
+                  compact
+                  icon="warehouse"
+                  title="No open warehouse alerts"
+                  description="Low stock and expiring batches will appear here."
+                />
+              )}
+              {alerts.map((alert) => (
                 <div
                   key={alert.id}
                   className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
@@ -341,10 +556,10 @@ export function WarehouseOverviewView() {
                     </div>
                   </div>
                   <Link
-                    href={alert.actionHref}
+                    href={warehouseHref("/warehouse/stock", site?.id)}
                     className="text-[12px] font-bold text-primary hover:text-primary-pressed shrink-0 whitespace-nowrap"
                   >
-                    {alert.actionLabel}
+                    View stock
                   </Link>
                 </div>
               ))}

@@ -1,5 +1,6 @@
 "use client";
 
+import { CardEmpty } from "@/components/ui/card-states";
 import * as React from "react";
 import { Clock } from "lucide-react";
 import { RecipeStep } from "@/types/recipes";
@@ -28,10 +29,20 @@ export function RecipeMethodCard({
         <div className="flex items-center gap-1.5 text-caption text-text-secondary">
           <Clock className="w-3.5 h-3.5" />
           <span>
-            {stepsCount} steps · target make time {targetMakeTime}
+            {stepsCount === 1 ? "1 step" : `${stepsCount} steps`} · target make time {targetMakeTime || "—"}
           </span>
         </div>
       </div>
+
+      {steps.length === 0 && (
+        <CardEmpty
+          compact
+          icon="list"
+          title="No method steps yet"
+          description="Baristas see the steps on the KDS once a version with a method goes live."
+          className="rounded-[12px] bg-background-subtle border border-border"
+        />
+      )}
 
       {/* Steps Grid (Figma Frames 474:230096..474:230112) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

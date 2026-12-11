@@ -42,8 +42,16 @@ export function CustomerClubCard({ subscription }: CustomerClubCardProps) {
           </h4>
         </div>
 
-        {/* Active Badge (Figma 474:239895) */}
-        <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-[#15803d]/30 text-[#7fd3a2] font-sans font-bold text-[12px] leading-4 [font-variation-settings:'wght'_700]">
+        {/* Status Badge (Figma 474:239895) */}
+        <span
+          className={`inline-flex items-center h-6 px-2.5 rounded-full font-sans font-bold text-[12px] leading-4 shrink-0 [font-variation-settings:'wght'_700] ${
+            subscription.status === "Active" || subscription.status === "Trialing"
+              ? "bg-[#15803d]/30 text-[#7fd3a2]"
+              : subscription.status === "Past due" || subscription.status === "Paused"
+              ? "bg-[#f59e0b]/25 text-[#fcd34d]"
+              : "bg-white/15 text-[#cbd5e1]"
+          }`}
+        >
           {subscription.status}
         </span>
       </div>

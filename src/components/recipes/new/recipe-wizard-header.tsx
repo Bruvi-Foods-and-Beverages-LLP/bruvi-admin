@@ -21,6 +21,7 @@ export interface RecipeWizardHeaderProps {
   draftStatusLabel: string;
   onBackOrCancel: () => void;
   onSaveDraft: () => void;
+  isSavingDraft?: boolean;
   onNextOrSubmit: () => void;
   isSubmitting?: boolean;
   nextLabel: string;
@@ -36,14 +37,16 @@ export function RecipeWizardHeader({
   draftStatusLabel,
   onBackOrCancel,
   onSaveDraft,
+  isSavingDraft = false,
   onNextOrSubmit,
   isSubmitting = false,
   nextLabel,
 }: RecipeWizardHeaderProps) {
-  const displayTitle = currentStep === 1 ? "New recipe" : recipeName.trim() || "New recipe";
+  const shortName = recipeName.split(" · ")[0].trim();
+  const displayTitle = currentStep === 1 ? "New recipe" : shortName || "New recipe";
 
   return (
-    <header className="flex flex-col gap-5 w-full select-none">
+    <header className="flex flex-col gap-5 w-full select-none border-b border-border pb-5">
       {/* Top row: Breadcrumb, Title + Draft Status, Action Buttons */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1 min-w-0">
@@ -52,7 +55,7 @@ export function RecipeWizardHeader({
               Recipes
             </Link>
             <span aria-hidden>/</span>
-            <span>New recipe</span>
+            <span>{currentStep === 1 || !shortName ? "New recipe" : shortName}</span>
           </nav>
           <div className="flex flex-wrap items-baseline gap-3">
             <h1 className="text-display-s text-text truncate">{displayTitle}</h1>
@@ -64,8 +67,8 @@ export function RecipeWizardHeader({
           <Button type="button" variant="workspace" size="compact" onClick={onBackOrCancel}>
             {currentStep === 1 ? "Cancel" : "Back"}
           </Button>
-          <Button type="button" variant="workspace" size="compact" onClick={onSaveDraft}>
-            Save draft
+          <Button type="button" variant="workspace" size="compact" onClick={onSaveDraft} disabled={isSavingDraft || isSubmitting}>
+            {isSavingDraft ? "Saving…" : "Save draft"}
           </Button>
           <Button
             type="button"

@@ -13,7 +13,7 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const money = "font-display font-extrabold tnum [font-variation-settings:'wdth'_112,'wght'_800]";
 const card = "rounded-[16px] border border-[#dce2ea] bg-white shadow-2xs overflow-hidden";
 const TIER_STYLE: Record<string, string> = {
-  Silver: "bg-[#f5f7fa] text-[#3f4b5e]",
+  Silver: "bg-[#edf1f7] border border-[#cbd5e1] text-[#3f4b5e]",
   Gold: "bg-[#fdf0d8] text-[#9a5b00]",
   Platinum: "bg-[#e4f0fa] text-[#22629e]",
 };

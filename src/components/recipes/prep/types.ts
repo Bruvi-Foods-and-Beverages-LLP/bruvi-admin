@@ -1,4 +1,7 @@
-export type PrepStorageFilter = "all" | "chiller" | "ambient" | "drafts";
+export type PrepStorageType = "CHILLER" | "AMBIENT" | "FREEZER";
+export type PrepBatchUnit = "L" | "KG";
+export type PrepVersionStatus = "DRAFT_PENDING" | "LIVE" | "REJECTED" | "ARCHIVED";
+export type PrepStorageFilter = "all" | "chiller" | "ambient" | "freezer" | "drafts";
 
 export interface PrepRecipeListItem {
   id: string;
@@ -8,274 +11,131 @@ export interface PrepRecipeListItem {
   batchLabel: string;
   keepsLabel: string;
   storageLabel: string;
-  storageType: "chiller" | "ambient";
+  storageType: "chiller" | "ambient" | "freezer";
   usedInLabel: string;
+  usedInCount: number;
   costLabel: string;
   statusLabel: string;
   isDraft: boolean;
+  hasOpenDraft: boolean;
 }
 
-export interface PrepIngredientRow {
+export interface PrepRecipeList {
+  items: PrepRecipeListItem[];
+  counts: { all: number; chiller: number; ambient: number; freezer: number; drafts: number };
+}
+
+export interface PrepItem {
   id: string;
+  ingredientId: string;
   name: string;
-  code: string;
-  qty: number;
+  sku: string;
   unit: string;
-  unitCostPerUnit: number;
-  baselineNote?: string;
-  isChanged?: boolean;
+  quantity: number;
+  unitCostPaise: number;
+  costPaise: number;
 }
 
-export interface PrepMethodStep {
-  id: string;
+export interface PrepStep {
+  id?: string;
+  stepNumber: number;
   title: string;
   instruction: string;
 }
 
-export interface PrepUsedInDrink {
+export interface PrepVersionInfo {
   id: string;
-  name: string;
-  meta: string;
-  perLargeMl: number;
-}
-
-export interface PrepRecipeDetailData {
-  id: string;
-  name: string;
-  code: string;
-  version: number;
-  liveStoresCount: number;
-  batchLitres: number;
-  portionSizeMl: number;
+  versionNumber: number;
+  status: PrepVersionStatus;
+  batchQuantity: number;
+  batchUnit: PrepBatchUnit;
   keepsDays: number;
-  keepsLabel: string;
-  storageLabel: string;
-  throwAwayIf: string;
-  stationDetail: string;
-  methodSummary: string;
-  labelMadeAt: string;
-  labelUseBy: string;
-  labelBy: string;
-  ingredients: PrepIngredientRow[];
-  steps: PrepMethodStep[];
-  usedInDrinks: PrepUsedInDrink[];
+  storageType: PrepStorageType;
+  storageNote: string | null;
+  discardIf: string | null;
+  remindRule: string | null;
+  changeReason: string | null;
+  costPerBatchPaise: number;
+  costPerUnitPaise: number;
+  createdAt: string;
+  publishedAt: string | null;
+  retiredAt: string | null;
+  reviewedAt: string | null;
+  reviewComment: string | null;
 }
 
-export const INITIAL_PREP_RECIPES: PrepRecipeListItem[] = [
-  {
-    id: "prep-cold-brew-conc",
-    name: "Cold brew concentrate",
-    code: "PR-CBC",
-    station: "Bar",
-    batchLabel: "4 L",
-    keepsLabel: "7 days",
-    storageLabel: "Chiller 2–4 °C",
-    storageType: "chiller",
-    usedInLabel: "3 drinks",
-    costLabel: "₹180 / L",
-    statusLabel: "Live",
-    isDraft: false,
-  },
-  {
-    id: "prep-salted-cream",
-    name: "Salted cream",
-    code: "PR-SLC",
-    station: "Bar",
-    batchLabel: "1 L",
-    keepsLabel: "2 days",
-    storageLabel: "Chiller 2–4 °C",
-    storageType: "chiller",
-    usedInLabel: "4 drinks",
-    costLabel: "₹280 / L",
-    statusLabel: "Live",
-    isDraft: false,
-  },
-  {
-    id: "prep-phin-base",
-    name: "Phin coffee base",
-    code: "PR-PHB",
-    station: "Bar",
-    batchLabel: "2 L",
-    keepsLabel: "1 day",
-    storageLabel: "Ambient",
-    storageType: "ambient",
-    usedInLabel: "5 drinks",
-    costLabel: "₹155 / L",
-    statusLabel: "Live",
-    isDraft: false,
-  },
-  {
-    id: "prep-brown-sugar",
-    name: "Brown sugar syrup",
-    code: "PR-BSS",
-    station: "Bar",
-    batchLabel: "2 L",
-    keepsLabel: "14 days",
-    storageLabel: "Ambient, sealed",
-    storageType: "ambient",
-    usedInLabel: "3 drinks",
-    costLabel: "₹70 / L",
-    statusLabel: "Live",
-    isDraft: false,
-  },
-  {
-    id: "prep-matcha-base",
-    name: "Matcha base",
-    code: "PR-MTB",
-    station: "Bar",
-    batchLabel: "1 L",
-    keepsLabel: "1 day",
-    storageLabel: "Chiller 2–4 °C",
-    storageType: "chiller",
-    usedInLabel: "2 drinks",
-    costLabel: "₹640 / L",
-    statusLabel: "v2 draft",
-    isDraft: true,
-  },
-  {
-    id: "prep-coconut-foam",
-    name: "Coconut cream foam",
-    code: "PR-CCF",
-    station: "Bar",
-    batchLabel: "1 L",
-    keepsLabel: "2 days",
-    storageLabel: "Chiller 2–4 °C",
-    storageType: "chiller",
-    usedInLabel: "1 drink",
-    costLabel: "₹360 / L",
-    statusLabel: "Live",
-    isDraft: false,
-  },
-  {
-    id: "prep-paneer-tikka",
-    name: "Paneer tikka filling",
-    code: "PR-PTF",
-    station: "Kitchen",
-    batchLabel: "2 kg",
-    keepsLabel: "2 days",
-    storageLabel: "Chiller 2–4 °C",
-    storageType: "chiller",
-    usedInLabel: "1 item",
-    costLabel: "₹420 / kg",
-    statusLabel: "Live",
-    isDraft: false,
-  },
+export interface PrepUsedInDrink {
+  recipeId: string;
+  name: string;
+  sku: string;
+  meta: string;
+  perServe: Array<{ sizeLabel: string; quantity: number }>;
+}
+
+export interface PrepRecipeDetail {
+  id: string;
+  code: string;
+  name: string;
+  station: "Bar" | "Kitchen";
+  ownerUserId: string | null;
+  ownerName: string | null;
+  outputIngredient: { id: string; name: string; sku: string; unit: string; costPaise: number } | null;
+  version: PrepVersionInfo & { createdByName: string | null; reviewedByName: string | null };
+  items: PrepItem[];
+  steps: PrepStep[];
+  live: (PrepVersionInfo & { items: PrepItem[] | null }) | null;
+  liveVersionId: string | null;
+  liveVersionNumber: number | null;
+  draftVersionId: string | null;
+  draftVersionNumber: number | null;
+  draftStatus: PrepVersionStatus | null;
+  liveStoresCount: number;
+  usedIn: PrepUsedInDrink[];
+  versions: Array<{
+    id: string;
+    versionNumber: number;
+    status: PrepVersionStatus;
+    changeReason: string | null;
+    createdAt: string;
+    publishedAt: string | null;
+    retiredAt: string | null;
+  }>;
+}
+
+export interface PrepOptions {
+  currentUser: { id: string | null; name: string; role: string; initials: string };
+  owners: Array<{ id: string; name: string }>;
+}
+
+export interface PrepSavePayload {
+  name: string;
+  station: "Bar" | "Kitchen";
+  ownerUserId?: string | null;
+  outputIngredientId?: string | null;
+  batchQuantity: number;
+  batchUnit: PrepBatchUnit;
+  keepsDays: number;
+  storageType: PrepStorageType;
+  storageNote?: string;
+  discardIf?: string;
+  remindRule?: string;
+  changeReason?: string;
+  items: Array<{ ingredientId: string; quantity: number }>;
+  steps: Array<{ title: string; instruction: string }>;
+}
+
+export const STORAGE_OPTIONS: Array<{ value: PrepStorageType; label: string }> = [
+  { value: "CHILLER", label: "Chiller 2–4 °C" },
+  { value: "AMBIENT", label: "Ambient" },
+  { value: "FREEZER", label: "Freezer" },
 ];
 
-export function getPrepDetailById(id: string): PrepRecipeDetailData {
-  const match = INITIAL_PREP_RECIPES.find((p) => p.id === id);
-  const name = match?.name ?? "Salted cream";
-  const code = match?.code ?? "PR-SLC";
+export const storageLabel = (type: PrepStorageType, note?: string | null) =>
+  note || STORAGE_OPTIONS.find((o) => o.value === type)?.label || type;
 
-  return {
-    id,
-    name,
-    code,
-    version: 2,
-    liveStoresCount: 12,
-    batchLitres: 1,
-    portionSizeMl: 45,
-    keepsDays: 2,
-    keepsLabel: "2 days from making",
-    storageLabel: "Chiller 2–4 °C, lidded",
-    throwAwayIf: "It separates or smells sour",
-    stationDetail: "Bar · made at opening",
-    methodSummary: "4 steps · 12 min, about 6 min hands-on",
-    labelMadeAt: "Fri 2 Oct, 7:10 am",
-    labelUseBy: "Sun 4 Oct, 7:10 am",
-    labelBy: "Arun K. · Indiranagar",
-    ingredients: [
-      {
-        id: "pi-1",
-        name: "Fresh cream 25% (Amul)",
-        code: "INV-CRM-25",
-        qty: 700,
-        unit: "ml",
-        unitCostPerUnit: 0.24,
-      },
-      {
-        id: "pi-2",
-        name: "Whipping cream 35% (Rich's)",
-        code: "INV-WHP-35",
-        qty: 250,
-        unit: "ml",
-        unitCostPerUnit: 0.31,
-      },
-      {
-        id: "pi-3",
-        name: "Condensed milk (Amul)",
-        code: "INV-CNDM-400",
-        qty: 50,
-        unit: "ml",
-        unitCostPerUnit: 0.25,
-      },
-      {
-        id: "pi-4",
-        name: "Sea salt flakes",
-        code: "INV-SALT-FLK",
-        qty: 15,
-        unit: "g",
-        unitCostPerUnit: 0.5,
-      },
-      {
-        id: "pi-5",
-        name: "Tub, lid and label",
-        code: "INV-PKG-TUB1",
-        qty: 1,
-        unit: "set",
-        unitCostPerUnit: 14.5,
-      },
-    ],
-    steps: [
-      {
-        id: "ps-1",
-        title: "Chill",
-        instruction: "Bowl and both creams below 5 °C",
-      },
-      {
-        id: "ps-2",
-        title: "Season",
-        instruction: "Stir salt into the condensed milk until it dissolves",
-      },
-      {
-        id: "ps-3",
-        title: "Whip",
-        instruction: "All in, 2 min to soft peaks",
-      },
-      {
-        id: "ps-4",
-        title: "Label and store",
-        instruction: "Chiller 2–4 °C; keeps 2 days",
-      },
-    ],
-    usedInDrinks: [
-      {
-        id: "rec_ca_phe_muoi",
-        name: "Cà Phê Muối",
-        meta: "Pilot from 19 Oct",
-        perLargeMl: 45,
-      },
-      {
-        id: "rec_coconut_coffee",
-        name: "Coconut Coffee",
-        meta: "Specialty · Bar",
-        perLargeMl: 20,
-      },
-      {
-        id: "rec_salted_matcha_cloud",
-        name: "Salted Matcha Cloud",
-        meta: "Matcha · Bar",
-        perLargeMl: 35,
-      },
-      {
-        id: "rec_phin_den_cream_top",
-        name: "Phin Đen, cream top",
-        meta: "Vietnamese · Bar",
-        perLargeMl: 30,
-      },
-    ],
-  };
-}
+export const inr = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
+
+export const unitWord = (u: PrepBatchUnit) => (u === "KG" ? "kg" : "L");
 
 export function generatePrepCode(name: string): string {
   const words = name

@@ -9,6 +9,7 @@ import { appLabel, useStaffCatalog } from "@/lib/api/staff-catalog";
 import { errorMessage, type AppKey } from "@/lib/api/staff-management";
 import { relativeTime, StaffInsightsApi, type StaffAccessDetails } from "@/lib/api/staff-insights";
 import { Chip, Section, TabError, TabLoading, Tile, useTabData } from "./parts";
+import { HqSignInSection } from "./hq-sign-in-section";
 
 const SURFACE_LABEL: Record<string, string> = {
   STAFF_APP: "Staff app",
@@ -190,6 +191,8 @@ export function StaffAccessTab({
               </ul>
             )}
           </Section>
+
+          <HqSignInSection staffId={staffId} canManage={canManage} onToast={onToast} />
 
           <Section title="Sessions">
             {data.sessions.length === 0 ? (

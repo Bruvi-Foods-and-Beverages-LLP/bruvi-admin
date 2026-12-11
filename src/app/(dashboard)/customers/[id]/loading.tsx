@@ -2,7 +2,7 @@ import { CustomerDetailSkeleton } from "@/components/customers/detail/customer-d
 
 export default function CustomerDetailLoading() {
   return (
-    <div className="flex flex-col gap-6 max-w-[1136px] w-full mx-auto pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       <CustomerDetailSkeleton />
     </div>
   );

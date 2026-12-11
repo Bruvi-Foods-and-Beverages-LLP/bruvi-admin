@@ -56,7 +56,7 @@ export default function OrderPaymentPage({ params }: PageProps) {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+      <div className="w-full flex flex-col gap-6 pb-12">
         <div className="flex flex-col gap-2">
           <Skeleton className="h-4 w-48 rounded" />
           <div className="flex justify-between items-center">
@@ -80,7 +80,7 @@ export default function OrderPaymentPage({ params }: PageProps) {
 
   if (error || !payment) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 gap-4 max-w-[1136px] mx-auto text-center">
+      <div className="w-full flex flex-col items-center justify-center py-24 gap-4 text-center">
         <h2 className="text-heading-m text-[#0f2340]">Payment Record Not Found</h2>
         <p className="text-body-s text-[#3f4b5e] max-w-md">
           {error || `Could not find transaction telemetry for order “${orderId}”.`}
@@ -97,7 +97,7 @@ export default function OrderPaymentPage({ params }: PageProps) {
   }
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-16">
+    <div className="w-full flex flex-col gap-6 pb-16">
       {/* 1. Header Frame (Figma 225:102613, 1136x62) */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 w-full">
         {/* Left: Breadcrumbs + Title + Status + Subtitle */}

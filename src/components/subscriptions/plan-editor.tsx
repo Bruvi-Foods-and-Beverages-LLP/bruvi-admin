@@ -229,7 +229,7 @@ export function PlanEditor({ plan, options }: { plan: AdminPlanDto | null; optio
   const timeLabel = savedAt?.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
 
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-28">
+    <div className="w-full flex flex-col gap-6 pb-28">
       <PageHeading
         breadcrumb={[
           { label: "Subscriptions", href: "/subscriptions" },
@@ -459,7 +459,7 @@ export function PlanEditor({ plan, options }: { plan: AdminPlanDto | null; optio
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface lg:left-[240px]">
-        <div className="mx-auto flex max-w-[1136px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
+        <div className="w-full flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
           <span className="flex items-center gap-2 text-body-s text-text-secondary">
             {(dirty || savedAt) && <span className={cn("h-2 w-2 rounded-pill", dirty ? "bg-warning" : "bg-success")} aria-hidden />}
             {error ? <span className="text-error">{error}</span> : dirty ? `Unsaved changes${timeLabel ? ` · draft saved ${timeLabel}` : ""}` : timeLabel ? `Saved ${timeLabel}` : ""}
@@ -683,7 +683,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 
 export function PlanEditorSkeleton() {
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6">
+    <div className="w-full flex flex-col gap-6">
       <Shimmer className="h-16 w-80" />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[712fr_400fr]">
         <div className="flex flex-col gap-4">
