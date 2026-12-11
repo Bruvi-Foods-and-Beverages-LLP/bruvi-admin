@@ -11,7 +11,7 @@ import {
   InventoryModuleHeader,
   InventoryTabBar,
 } from "@/components/inventory/inventory-header-and-tabs";
-import { money, useStock, useStockLocations, useOperations } from "@/lib/inventory/stock-forms";
+import { isOperationalStock, money, useStock, useStockLocations, useOperations } from "@/lib/inventory/stock-forms";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/lib/utils/formatters";
 
@@ -33,6 +33,7 @@ export function StoreStockView({ initialStoreId }: { initialStoreId?: string }) 
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
   const [page, setPage] = React.useState(1);
   const items = stock.data ?? [];
+  const recordedStock = items.filter(item => item.version > 0 && isOperationalStock(item.sku));
   const filteredItems = items.filter(item => {
     if (statusFilter === "below-par" && item.status !== "low") return false;
     if (statusFilter === "out" && item.status !== "out") return false;
@@ -133,9 +134,9 @@ export function StoreStockView({ initialStoreId }: { initialStoreId?: string }) 
         <span className="text-[14px] font-normal text-text-muted tnum shrink-0">
           Stock value{" "}
           <strong className="font-extrabold text-text">
-            {busy || failure || !items.some((item) => item.version > 0)
+            {busy || failure || !recordedStock.length
               ? "—"
-              : `₹${money(items.reduce((sum, i) => sum + i.on_hand * i.unit_cost_paise / 100, 0))}`}
+              : `₹${money(recordedStock.reduce((sum, i) => sum + i.on_hand * i.unit_cost_paise / 100, 0))}`}
           </strong>
         </span>
       </div>

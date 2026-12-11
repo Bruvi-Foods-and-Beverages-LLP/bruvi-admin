@@ -14,7 +14,7 @@ import type { InventoryOverview } from "@/lib/inventory/dashboard-types";
 import { COVERAGE_COLUMN_LIMIT, InventoryCoverageTable } from "./inventory-coverage-table";
 import { InventoryEmptyState, InventoryQueryState } from "./inventory-query-state";
 import { cn } from "@/lib/utils/cn";
-import { formatDateTime } from "@/lib/utils/formatters";
+import { formatCompactStockValue, formatDateTime } from "@/lib/utils/formatters";
 import { useAppStore } from "@/stores/use-app-store";
 import { useStoresStore } from "@/stores/use-stores-store";
 
@@ -64,16 +64,22 @@ export function InventoryOverviewView() {
 
       {/* 5-Card KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <Card className="bg-surface-inverse border-surface-inverse text-text-inverse p-5 flex flex-col justify-between gap-2">
+        <Card className="@container min-w-0 bg-surface-inverse border-surface-inverse text-text-inverse p-5 flex flex-col justify-between gap-2">
           <span className="text-[13px] font-medium text-text-inverse-secondary">
             Stock value · {storeCountLabel}
           </span>
-          <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-white">
-            {data.initializedBalances === 0 ? "—" : money(data.storeValue)}
+          <span
+            className="font-display text-[clamp(1.125rem,16cqi,2rem)] leading-tight font-extrabold tracking-[-0.96px] tnum text-white"
+            title={data.initializedBalances > 0 ? money(data.storeValue) : undefined}
+          >
+            {data.initializedBalances === 0 ? "—" : formatCompactStockValue(data.storeValue)}
           </span>
-          <span className="text-[12px] font-medium text-text-inverse-muted tnum">
+          <span
+            className="text-[12px] font-medium text-text-inverse-muted tnum"
+            title={data.warehouseCount > 0 ? money(data.warehouseValue) : undefined}
+          >
             {data.warehouseCount > 0
-              ? `${money(data.warehouseValue)} at warehouses`
+              ? `${formatCompactStockValue(data.warehouseValue)} at warehouses`
               : data.initializedBalances === 0 && "No store stock recorded"}
           </span>
         </Card>
@@ -119,7 +125,7 @@ export function InventoryOverviewView() {
             Last count accuracy
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            {data.accuracy === null ? "—" : data.accuracy + "%"}
+            {data.accuracy === null ? "N/A" : data.accuracy + "%"}
           </span>
           <span className="text-[12px] font-medium text-text-muted">
             {data.countedAt ? "Last count · " + new Date(data.countedAt).toLocaleDateString("en-IN") : "No approved count yet"}

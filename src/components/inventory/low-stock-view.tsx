@@ -119,7 +119,7 @@ export function LowStockView() {
               <AlertGroup
                 alerts={low}
                 severity="low"
-                title="Low · below reorder point"
+                title="Low · at or below reorder point"
                 note={low.some((alert) => alert.coverDays != null) ? "Sorted by days of cover" : "Days of cover needs usage data"}
                 emptyTitle="No low-stock alerts"
                 emptyDescription="Ingredients with recorded stock at or below their reorder point will appear here."

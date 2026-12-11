@@ -19,6 +19,7 @@ export interface Operation {
   id: string; kind: string; status: string; location_id: string; destination_id?: string | null;
   location_name?: string; destination_name?: string | null; created_by: string; actor_name?: string | null;
   created_at: string; updated_at: string; reason: string | null; note: string | null;
+  waste_order_id?: string | null; waste_order_number?: string | null;
   history?: {
     action: string; actor_id: string; at: string; status: string; note?: string | null;
     lines?: {ingredient_id: string; quantity: number; before_quantity: number}[];
@@ -35,6 +36,10 @@ export interface Operation {
 export function money(amount: number) {
   return amount.toLocaleString("en-IN", {maximumFractionDigits: 2});
 }
+export function isOperationalStock(sku: string) {
+  return !sku.trim().toUpperCase().startsWith("QA-");
+}
+
 export function useStockLocations(initial?: string, allPermitted = false) {
   const user = useAuthStore(s => s.user?.id);
   const scope = useAppStore(s => s.activeStoreId);

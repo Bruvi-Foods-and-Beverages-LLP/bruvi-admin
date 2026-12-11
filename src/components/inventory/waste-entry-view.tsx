@@ -2,6 +2,7 @@
 
 import { isWholeStockUnit } from "@/lib/inventory/stock-units";
 import * as React from "react";
+import Link from "next/link";
 import { BruviIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ interface WasteRow {
   store: string;
   itemTitle: string;
   details: string;
+  orderNumber: string | null;
   reason: string;
   valueInr: number;
 }
@@ -54,7 +56,9 @@ export function WasteEntryView({ initialStoreId }: { initialStoreId?: string }) 
   const [itemChoice, setItem] = React.useState("");
   const [quantity, setQuantity] = React.useState("1");
   const [reasonChoice, setReason] = React.useState("");
-  const [linkedOrder, setLinkedOrder] = React.useState("");
+  const [orderNumber, setOrderNumber] = React.useState("");
+  const [orderLookup, setOrderLookup] = React.useState("");
+  const [note, setNote] = React.useState("");
   const [exportDone, setExportDone] = React.useState(false);
   const storeInput = React.useRef<HTMLSelectElement>(null);
 
@@ -64,9 +68,14 @@ export function WasteEntryView({ initialStoreId }: { initialStoreId?: string }) 
   const item = items.find((entry) => entry.ingredient_id === itemChoice) ?? items[0];
   const qty = Number(quantity);
   const wholeUnits = isWholeStockUnit(item?.unit);
+  const orderSearch = new URLSearchParams({ location_id: location?.id ?? "", order_number: orderLookup });
+  const orderQuery = useInventory<{ order: { id: string; order_number: string } | null }>(
+    `waste-order?${orderSearch}`, !!(permissions?.waste && location && orderLookup),
+  );
+  const linkedOrder = orderLookup === orderNumber.trim() && !orderQuery.error ? orderQuery.data?.order : null;
   const validQty = qty > 0 && qty <= 999999999 && qty === Number(qty.toFixed(3)) && (!wholeUnits || Number.isInteger(qty));
   const canPost = !!(permissions?.waste && location && item && reason && validQty &&
-    item.on_hand >= qty && !stock.error && !wasteReasons.error && !command.isPending);
+    (!orderNumber.trim() || linkedOrder) && item.on_hand >= qty && !stock.error && !wasteReasons.error && !command.isPending);
   const valueInr = item && validQty ? qty * item.unit_cost_paise / 100 : null;
   const today = businessDate(new Date());
   const ledgerError = error || ledger.error;
@@ -85,6 +94,7 @@ export function WasteEntryView({ initialStoreId }: { initialStoreId?: string }) 
       store: op.location_name ?? allowed.get(op.location_id) ?? "",
       itemTitle: `${line.name} ×${line.quantity} ${line.unit}`,
       details: [op.actor_name ?? "Staff name unavailable", op.note].filter(Boolean).join(" · "),
+      orderNumber: op.waste_order_number ?? null,
       reason: op.reason || "No reason recorded",
       valueInr: Math.abs(line.quantity) * line.unit_cost_paise / 100,
     }));
@@ -101,17 +111,18 @@ export function WasteEntryView({ initialStoreId }: { initialStoreId?: string }) 
       action: "waste",
       location_id: location.id,
       reason,
-      note: linkedOrder.trim(),
+      note: note.trim(),
+      ...(linkedOrder && { waste_order_id: linkedOrder.id }),
       lines: [{ ingredient_id: item.ingredient_id, quantity: qty }],
     }, {
-      onSuccess: () => { setQuantity("1"); setLinkedOrder(""); },
+      onSuccess: () => { setQuantity("1"); setOrderNumber(""); setOrderLookup(""); setNote(""); },
     });
   }
 
   function exportCsv() {
     downloadInventoryCsv(`waste-${today}.csv`, [
-      ["Time (IST)", "Store", "Item", "Logged by / note", "Reason", "Value (INR)"],
-      ...rows.map((row) => [row.exportTime, row.store, row.itemTitle, row.details, row.reason, row.valueInr]),
+      ["Time (IST)", "Store", "Item", "Logged by / note", "Linked order", "Reason", "Value (INR)"],
+      ...rows.map((row) => [row.exportTime, row.store, row.itemTitle, row.details, row.orderNumber ?? "", row.reason, row.valueInr]),
     ]);
     setExportDone(true);
     setTimeout(() => setExportDone(false), 2400);
@@ -240,6 +251,11 @@ export function WasteEntryView({ initialStoreId }: { initialStoreId?: string }) 
                       <td>
                         <p className="truncate font-bold" title={row.itemTitle}>{row.itemTitle}</p>
                         <p className="truncate text-[12px] leading-[16px] font-medium text-text-secondary" title={row.details}>{row.details}</p>
+                        {row.orderNumber && (
+                          <Link href={`/orders/${encodeURIComponent(row.orderNumber)}`} className="block truncate text-caption text-primary hover:underline">
+                            {row.orderNumber}
+                          </Link>
+                        )}
                       </td>
                       <td>
                         <Badge title={row.reason} className="inline-flex h-[24px] max-w-full bg-background-subtle px-[8px] text-[12px] leading-[16px] font-bold text-text">
@@ -280,6 +296,8 @@ export function WasteEntryView({ initialStoreId }: { initialStoreId?: string }) 
                     select(event.target.value);
                     setItem("");
                     setQuantity("1");
+                    setOrderNumber("");
+                    setOrderLookup("");
                     command.reset();
                   }}
                 >
@@ -366,14 +384,51 @@ export function WasteEntryView({ initialStoreId }: { initialStoreId?: string }) 
 
               <div className="flex flex-col gap-[8px]">
                 <label htmlFor="waste-linked-order" className={LABEL}>Linked order (optional)</label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="waste-linked-order"
+                    type="text"
+                    placeholder="Order number"
+                    maxLength={64}
+                    disabled={!location || !permissions?.waste || command.isPending}
+                    value={orderNumber}
+                    onChange={(event) => { setOrderNumber(event.target.value); setOrderLookup(""); }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        setOrderLookup(orderNumber.trim());
+                      }
+                    }}
+                    className="h-[48px] min-w-0 flex-1 border border-border-strong px-[16px] text-[16px] leading-[24px]"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={!location || !permissions?.waste || !orderNumber.trim() || command.isPending}
+                    onClick={() => {
+                      if (orderLookup === orderNumber.trim()) void orderQuery.refetch();
+                      else setOrderLookup(orderNumber.trim());
+                    }}
+                  >
+                    Find order
+                  </Button>
+                </div>
+                {orderLookup && (
+                  <p role="status" className="text-caption text-text-secondary">
+                    {orderQuery.isFetching ? "Looking up order…" : orderQuery.error?.message ??
+                      (linkedOrder ? `Linked to ${linkedOrder.order_number}` : "No order with that number at this store.")}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col gap-[8px]">
+                <label htmlFor="waste-note" className={LABEL}>Note (optional)</label>
                 <Input
-                  id="waste-linked-order"
+                  id="waste-note"
                   type="text"
-                  placeholder="Order #, table, or note"
                   maxLength={1000}
                   disabled={command.isPending}
-                  value={linkedOrder}
-                  onChange={(event) => setLinkedOrder(event.target.value)}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
                   className="h-[48px] border border-border-strong px-[16px] text-[16px] leading-[24px]"
                 />
               </div>
