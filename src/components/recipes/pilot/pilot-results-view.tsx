@@ -1,17 +1,19 @@
 "use client";
 
+import { CardEmpty } from "@/components/ui/card-states";
 import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
-import type { PilotResultsState } from "./types";
+import { dash, fmtShortDate, type PilotResultsState } from "./types";
 
 interface PilotResultsViewProps {
   state: PilotResultsState;
   onExtendPilot: () => void;
   onRollback: () => void;
   onOpenRolloutModal: () => void;
+  isBusy?: boolean;
 }
 
 /**
@@ -22,11 +24,14 @@ export function PilotResultsView({
   onExtendPilot,
   onRollback,
   onOpenRolloutModal,
+  isBusy = false,
 }: PilotResultsViewProps) {
-  const allTargetsMet = state.kpis.every((k) => k.targetMet);
+  const measured = state.kpis.filter((k) => k.targetMet !== null);
+  const allTargetsMet = measured.length > 0 && measured.every((k) => k.targetMet);
+  const canAct = (state.status === "active" || state.status === "ended") && !isBusy;
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-14 select-none">
+    <div className="w-full flex flex-col gap-6 pb-14 select-none">
       {/* Header */}
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-col gap-1 min-w-0">
@@ -59,7 +64,7 @@ export function PilotResultsView({
               </span>
             ) : state.status === "rolled_back" ? (
               <span className="inline-flex items-center rounded-full bg-warning-surface px-3 py-1 text-caption-bold text-warning">
-                Rolled back to v{state.baseVersion}
+                {state.baseVersion ? `Rolled back to v${state.baseVersion}` : "Pilot stopped"}
               </span>
             ) : (
               <span className="inline-flex items-center rounded-full bg-success-surface px-3 py-1 text-caption-bold text-success">
@@ -77,18 +82,18 @@ export function PilotResultsView({
             variant="workspace"
             size="compact"
             onClick={onRollback}
-            disabled={state.status !== "active"}
+            disabled={!canAct}
             className="gap-1.5"
           >
             <RotateCcw className="h-3.5 w-3.5 text-text-secondary" />
-            <span>Roll back to v{state.baseVersion}</span>
+            <span>{state.baseVersion ? `Roll back to v${state.baseVersion}` : "Stop pilot"}</span>
           </Button>
           <Button
             type="button"
             variant="workspace"
             size="compact"
             onClick={onExtendPilot}
-            disabled={state.status !== "active"}
+            disabled={!canAct}
           >
             Extend 7 days
           </Button>
@@ -97,7 +102,7 @@ export function PilotResultsView({
             variant="default"
             size="compact"
             onClick={onOpenRolloutModal}
-            disabled={state.status !== "active"}
+            disabled={!canAct}
             className="gap-1.5"
           >
             <span>
@@ -116,18 +121,26 @@ export function PilotResultsView({
           "rounded-[16px] border px-5 py-4 flex items-start sm:items-center gap-3",
           allTargetsMet
             ? "bg-success-surface border-success/20"
-            : "bg-warning-surface border-warning/20"
+            : measured.length === 0
+              ? "bg-info-surface/70 border-info/20"
+              : "bg-warning-surface border-warning/20"
         )}
       >
         <CheckCircle2
           className={cn(
             "h-5 w-5 shrink-0 mt-0.5 sm:mt-0",
-            allTargetsMet ? "text-success" : "text-warning"
+            allTargetsMet ? "text-success" : measured.length === 0 ? "text-info" : "text-warning"
           )}
         />
         <div className="flex flex-col">
           <span className="text-label text-text">
-            {allTargetsMet ? "All three targets met" : "Pilot targets in progress"}
+            {allTargetsMet
+              ? "All measured targets met"
+              : measured.length === 0
+                ? state.status === "ended"
+                  ? "Pilot period has ended; decide whether to roll out"
+                  : "Pilot running"
+                : "Some targets not met yet"}
           </span>
           <span className="text-caption text-text-secondary">{state.planSummary}</span>
         </div>
@@ -139,11 +152,16 @@ export function PilotResultsView({
           <div key={kpi.id} className="p-5 flex flex-col gap-1.5">
             <span className="text-caption text-text-muted">{kpi.label}</span>
             <div className="flex items-baseline gap-2">
-              <span className="text-price-l text-text tnum">{kpi.value}</span>
+              <span className="text-price-l text-text tnum">{dash(kpi.value)}</span>
               <span className="text-caption text-text-muted tnum">{kpi.comparison}</span>
             </div>
-            <div className="inline-flex items-center gap-1.5 text-caption-bold text-success tnum">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <div
+              className={cn(
+                "inline-flex items-center gap-1.5 text-caption-bold tnum",
+                kpi.targetMet === true ? "text-success" : kpi.targetMet === false ? "text-warning" : "text-text-muted"
+              )}
+            >
+              {kpi.targetMet !== null && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
               <span>{kpi.targetText}</span>
             </div>
           </div>
@@ -159,7 +177,8 @@ export function PilotResultsView({
             <div className="p-6 pb-4">
               <h2 className="text-title text-text">Pilot stores against the rest</h2>
               <p className="text-caption text-text-muted mt-0.5">
-                5–11 Oct · rating from the app, 1 to 5, 3 is just right
+                {fmtShortDate(state.startedAt)} – {fmtShortDate(state.endsAt)}
+                {state.salesTracked ? " · cups from POS orders" : " · no product linked, sales not tracked"}
               </p>
             </div>
 
@@ -188,6 +207,18 @@ export function PilotResultsView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
+                  {state.storeRows.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="p-0">
+                        <CardEmpty
+                          compact
+                          icon="store"
+                          title="No store results yet"
+                          description="Pilot and comparison stores show here once they sell this version."
+                        />
+                      </td>
+                    </tr>
+                  )}
                   {state.storeRows.map((row) => (
                     <tr key={row.id} className="h-14">
                       <td className="px-6 text-label text-text">{row.storeName}</td>
@@ -209,16 +240,16 @@ export function PilotResultsView({
                           row.isPilot ? "text-success" : "text-text"
                         )}
                       >
-                        {row.rating}
+                        {dash(row.rating)}
                       </td>
                       <td className="px-3 text-right text-label text-text tnum">
-                        {row.makeTime}
+                        {dash(row.makeTime)}
                       </td>
                       <td className="px-3 text-right text-label text-text tnum">
-                        {row.remakes}
+                        {dash(row.remakes)}
                       </td>
                       <td className="px-6 text-right text-label text-text tnum">
-                        {row.cupsPerDay}
+                        {dash(row.cupsPerDay)}
                       </td>
                     </tr>
                   ))}
@@ -232,9 +263,17 @@ export function PilotResultsView({
             <div>
               <h2 className="text-title text-text">What customers said</h2>
               <p className="text-caption text-text-muted mt-0.5">
-                {state.commentsSummary}
+                Ratings with comments from pilot stores
               </p>
             </div>
+            {state.comments.length === 0 && (
+              <CardEmpty
+                compact
+                icon="chat"
+                title="No customer comments yet"
+                description="Ratings with comments from pilot stores show here."
+              />
+            )}
 
             <div className="divide-y divide-border">
               {state.comments.map((comment) => (
@@ -257,12 +296,9 @@ export function PilotResultsView({
               <div>
                 <h3 className="text-title text-text">Barista confirmations</h3>
                 <p className="text-caption text-text-muted mt-0.5">
-                  {state.changedStepNote}
+                  Baristas who confirmed the new method
                 </p>
               </div>
-              <span className="inline-flex items-center rounded-full bg-success-surface px-2.5 py-0.5 text-caption-bold text-success tnum shrink-0">
-                {state.baristasConfirmedCount} of {state.baristasTotalPilotCount}
-              </span>
             </div>
 
             <div className="flex flex-col gap-3">
@@ -289,9 +325,14 @@ export function PilotResultsView({
               ))}
             </div>
 
-            <p className="text-caption text-text-muted pt-1">
-              {state.remainingBaristasNote}
-            </p>
+            {state.baristas.length === 0 && (
+              <CardEmpty
+                compact
+                icon="users"
+                title="No confirmations yet"
+                description="Baristas who confirm the new method show here."
+              />
+            )}
           </section>
 
           {/* If you roll out */}
@@ -299,7 +340,7 @@ export function PilotResultsView({
             <div>
               <h3 className="text-title text-text">If you roll out</h3>
               <p className="text-caption text-text-muted mt-0.5">
-                Same steps as the pilot, for the other {state.rolloutStoresCount} stores.
+                Same recipe as the pilot, for the other {state.rolloutStoresCount} stores.
               </p>
             </div>
 
@@ -307,20 +348,12 @@ export function PilotResultsView({
               <div className="px-4 py-3 flex items-center justify-between gap-4">
                 <span className="text-body-s text-text-secondary">Stores</span>
                 <span className="text-label text-text tnum">
-                  {state.rolloutStoresCount} more · {state.rolloutDateLabel}
+                  {state.rolloutStoresCount} more · on confirm
                 </span>
               </div>
               <div className="px-4 py-3 flex items-center justify-between gap-4">
                 <span className="text-body-s text-text-secondary">
-                  Baristas to confirm
-                </span>
-                <span className="text-label text-text tnum">
-                  {state.baristasToConfirm}
-                </span>
-              </div>
-              <div className="px-4 py-3 flex items-center justify-between gap-4">
-                <span className="text-body-s text-text-secondary">
-                  Margin · Large
+                  Margin
                 </span>
                 <span className="text-label text-success tnum">
                   {state.marginBefore} → {state.marginAfter}
@@ -333,7 +366,7 @@ export function PilotResultsView({
               variant="default"
               size="default"
               onClick={onOpenRolloutModal}
-              disabled={state.status !== "active"}
+              disabled={!canAct}
               className="w-full gap-1.5"
             >
               <span>Roll out to all {state.totalStoresCount} stores</span>

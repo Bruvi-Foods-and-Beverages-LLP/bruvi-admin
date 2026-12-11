@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
   fetchStoreOverview,
+  updateStoreThunk,
 } from "@/store/slices/stores-slice";
 import { StoreDetailHeader } from "@/components/stores/detail/store-detail-header";
 import {
@@ -52,13 +53,18 @@ export default function StoreDetailPage({ params }: PageProps) {
   const currentStoreHours = useAppSelector((state) => state.storeHours.currentStoreHours);
   const isSavingHours = useAppSelector((state) => state.storeHours.isSaving);
 
+  const isTogglingAppOrders = useAppSelector(
+    (state) => state.stores.isSubmitting
+  );
+  const devicesCount = useAppSelector(
+    (state) => state.storeDevices.data?.totalCount ?? 0
+  );
+
   const [activeTab, setActiveTab] = React.useState<StoreDetailTab>("overview");
-  const [userToggledPause, setUserToggledPause] = React.useState<boolean | null>(null);
+  const [inviteStaffOpen, setInviteStaffOpen] = React.useState(false);
 
   const isAppOrdersPaused =
-    userToggledPause !== null
-      ? userToggledPause
-      : overview?.liveChannels?.appPickup?.status === "PAUSED";
+    overview?.liveChannels?.appPickup?.status === "PAUSED";
 
   React.useEffect(() => {
     if (!storeId) return;
@@ -72,7 +78,18 @@ export default function StoreDetailPage({ params }: PageProps) {
   }, [dispatch, storeId]);
 
   const handleToggleAppOrders = () => {
-    setUserToggledPause(!isAppOrdersPaused);
+    if (!overview?.store || isTogglingAppOrders) return;
+    dispatch(
+      updateStoreThunk({
+        id: overview.store.id,
+        payload: {
+          metadata: {
+            ...(overview.store.metadata || {}),
+            appOrdersPaused: !isAppOrdersPaused,
+          },
+        },
+      }),
+    );
   };
 
   const handlePushToDevices = () => {
@@ -119,7 +136,7 @@ export default function StoreDetailPage({ params }: PageProps) {
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-[1136px] w-full">
+    <div className="w-full flex flex-col gap-6">
       {/* Loading Skeleton State */}
       {isLoading || !overview || (overview.store.id !== storeId && overview.store.code !== storeId) ? (
         <StoreDetailSkeleton />
@@ -151,6 +168,7 @@ export default function StoreDetailPage({ params }: PageProps) {
             store={overview.store}
             activeTab={activeTab}
             isAppOrdersPaused={isAppOrdersPaused}
+            isTogglingAppOrders={isTogglingAppOrders}
             onToggleAppOrders={handleToggleAppOrders}
             onPushToDevices={handlePushToDevices}
             onExportMenu={handleExportMenu}
@@ -161,7 +179,9 @@ export default function StoreDetailPage({ params }: PageProps) {
             onRunDiagnostics={() =>
               dispatch(runDiagnostics(overview.store.code || overview.store.id))
             }
+            canRunDiagnostics={devicesCount > 0}
             onPairNewDevice={() => dispatch(setAddDeviceModalOpen(true))}
+            onInviteStaff={() => setInviteStaffOpen(true)}
           />
 
           {/* Tabs Navigation (Figma Node 225:86611) */}
@@ -194,16 +214,7 @@ export default function StoreDetailPage({ params }: PageProps) {
               {/* Right Column (400px / 4 cols) */}
               <div className="lg:col-span-4 flex flex-col gap-6">
                 {/* Live Channels Status Card (Figma Node 225:86720) */}
-                <LiveChannelsCard
-                  channels={{
-                    ...overview.liveChannels,
-                    appPickup: {
-                      ...overview.liveChannels.appPickup,
-                      status: isAppOrdersPaused ? "PAUSED" : "ONLINE",
-                      detail: isAppOrdersPaused ? "Paused" : "Active",
-                    },
-                  }}
-                />
+                <LiveChannelsCard channels={overview.liveChannels} />
 
                 {/* Store Location with Pinpointed Google Map (Figma Node 225:86749) */}
                 <StoreLocationCard store={overview.store} />
@@ -221,7 +232,12 @@ export default function StoreDetailPage({ params }: PageProps) {
           ) : activeTab === "delivery" ? (
             <StoreDeliveryTab store={overview.store} />
           ) : (
-            <StoreStaffTab store={overview.store} />
+            <StoreStaffTab
+              store={overview.store}
+              inviteOpen={inviteStaffOpen}
+              onCloseInvite={() => setInviteStaffOpen(false)}
+              onOpenInvite={() => setInviteStaffOpen(true)}
+            />
           )}
         </>
       )}

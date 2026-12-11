@@ -19,11 +19,14 @@ import {
   CustomerRecentActivityCard,
   CustomerClubCard,
   CustomerPreferencesCard,
+  CustomerCouponsCard,
   CustomerLatestNoteCard,
   CustomerOrdersTab,
   CustomerWalletTab,
   CustomerLoyaltyTab,
   CustomerNotesTab,
+  MessageCustomerModal,
+  IssueCouponModal,
   AddPointsModal,
 } from "@/components/customers/detail";
 import { AlertCircle, ArrowLeft } from "lucide-react";
@@ -66,6 +69,8 @@ export default function CustomerDetailPage({ params }: CustomerDetailPageProps) 
     void loadNotes();
   }, [loadNotes]);
   const [isAddPointsModalOpen, setIsAddPointsModalOpen] = React.useState(false);
+  const [isMessageModalOpen, setIsMessageModalOpen] = React.useState(false);
+  const [isCouponModalOpen, setIsCouponModalOpen] = React.useState(false);
 
   // Load customer overview and prefetch other tabs
   React.useEffect(() => {
@@ -84,7 +89,7 @@ export default function CustomerDetailPage({ params }: CustomerDetailPageProps) 
       currentCustomerOverview.customer.code !== customerId)
   ) {
     return (
-      <div className="flex flex-col gap-6 max-w-[1136px] w-full mx-auto pb-10">
+      <div className="w-full flex flex-col gap-6 pb-10">
         <CustomerDetailSkeleton />
       </div>
     );
@@ -93,7 +98,7 @@ export default function CustomerDetailPage({ params }: CustomerDetailPageProps) 
   // Error / Not Found state
   if (detailError && !currentCustomerOverview) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 px-4 text-center max-w-[1136px] w-full mx-auto">
+      <div className="w-full flex flex-col items-center justify-center py-20 px-4 text-center">
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-error-surface text-error mb-4">
           <AlertCircle className="h-8 w-8" />
         </div>
@@ -114,14 +119,17 @@ export default function CustomerDetailPage({ params }: CustomerDetailPageProps) 
     );
   }
 
-  const { customer, metrics, favourite, recentActivity, subscription, preferences, latestNote } =
+  const { customer, metrics, favourite, recentActivity, subscription, preferences, coupons, latestNote } =
     currentCustomerOverview;
 
   return (
-    <div className="flex flex-col gap-6 max-w-[1136px] w-full mx-auto pb-12">
+    <div className="w-full flex flex-col gap-6 pb-12">
       {/* 1. Header with Breadcrumb, Avatar, Tier, Subscription, Action Buttons (Figma 474:295725) */}
       <CustomerDetailHeader
         customer={customer}
+        subscription={subscription}
+        onOpenMessageModal={() => setIsMessageModalOpen(true)}
+        onOpenCouponModal={() => setIsCouponModalOpen(true)}
         onOpenAddPointsModal={() => setIsAddPointsModalOpen(true)}
       />
 
@@ -160,6 +168,12 @@ export default function CustomerDetailPage({ params }: CustomerDetailPageProps) 
             {/* Preferences & Consent Card (Figma 474:239904) */}
             <CustomerPreferencesCard preferences={preferences} />
 
+            {/* Issued Coupons Card */}
+            <CustomerCouponsCard
+              coupons={coupons}
+              onIssueCoupon={() => setIsCouponModalOpen(true)}
+            />
+
             {/* Latest Note Card (Figma 474:239944) */}
             <CustomerLatestNoteCard
               note={latestNote}
@@ -192,6 +206,19 @@ export default function CustomerDetailPage({ params }: CustomerDetailPageProps) 
       )}
 
       {/* 4. Action Modals */}
+      <MessageCustomerModal
+        isOpen={isMessageModalOpen}
+        onClose={() => setIsMessageModalOpen(false)}
+        customer={customer}
+      />
+      <IssueCouponModal
+        isOpen={isCouponModalOpen}
+        onClose={() => setIsCouponModalOpen(false)}
+        customer={customer}
+        onSuccess={() => {
+          dispatch(fetchCustomerOverview(customer.id));
+        }}
+      />
       <AddPointsModal
         isOpen={isAddPointsModalOpen}
         onClose={() => setIsAddPointsModalOpen(false)}

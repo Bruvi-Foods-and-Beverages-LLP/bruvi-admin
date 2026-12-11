@@ -1,15 +1,21 @@
 "use client";
 
 import * as React from "react";
-import { X, Sparkles } from "lucide-react";
+import { X, Sparkles, ChevronDown } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setBulkAdjustOpen, applyBulkAdjust } from "@/store/slices/pricing-slice";
+import { deriveDynamicCityColumns, formatPricingColumnLabel } from "@/lib/utils/pricing-columns";
 
 export function BulkAdjustModal() {
   const dispatch = useAppDispatch();
-  const { isBulkAdjustOpen, products } = useAppSelector((state) => state.pricing);
+  const { isBulkAdjustOpen, products, cityRules } = useAppSelector((state) => state.pricing);
+  const stores = useAppSelector((state) => state.stores.stores);
+  const cityColumns = React.useMemo(
+    () => deriveDynamicCityColumns(stores, cityRules),
+    [stores, cityRules]
+  );
 
-  const [priceList, setPriceList] = React.useState<string>("mumbai");
+  const [priceList, setPriceList] = React.useState<string>("base");
   const [adjustText, setAdjustText] = React.useState<string>("+₹10");
   const [applyScope, setApplyScope] = React.useState<"DRINKS" | "BITES" | "SELECTED" | "ALL">("DRINKS");
 
@@ -48,13 +54,16 @@ export function BulkAdjustModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-      <div className="relative w-full max-w-[400px] rounded-2xl bg-white p-6 shadow-xl border border-[#dce2ea] flex flex-col gap-5">
+      <div className="relative w-full max-w-[400px] rounded-[16px] bg-surface p-6 shadow-overlay border border-border flex flex-col gap-5">
         {/* Header */}
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[#0f2340] tracking-tight">Bulk adjust</h2>
+          <h2 className="font-sans text-[18px] leading-[26px] font-extrabold text-text">
+            Bulk adjust
+          </h2>
           <button
+            type="button"
             onClick={() => dispatch(setBulkAdjustOpen(false))}
-            className="p-1 rounded-lg text-[#55647a] hover:bg-[#f5f7fa] hover:text-[#0f2340] transition-colors"
+            className="p-1 rounded-[12px] text-text-secondary hover:bg-background-subtle hover:text-text transition-colors cursor-pointer"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -65,26 +74,31 @@ export function BulkAdjustModal() {
         <div className="flex flex-col gap-4">
           {/* 1. Price List */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-[#55647a] uppercase tracking-wider">
+            <label className="text-caption-bold text-text-secondary">
               Price list
             </label>
-            <select
-              value={priceList}
-              onChange={(e) => setPriceList(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[#7f8ca0] bg-white text-sm text-[#0f2340] font-medium focus:outline-hidden focus:ring-2 focus:ring-[#0f2340]/20"
-            >
-              <option value="mumbai">Mumbai</option>
-              <option value="base">Base (All stores)</option>
-              <option value="bengaluru">Bengaluru</option>
-              <option value="delhi">Delhi NCR</option>
-              <option value="kiosk">Kiosk</option>
-              <option value="app">App</option>
-            </select>
+            <div className="relative">
+              <select
+                value={priceList}
+                onChange={(e) => setPriceList(e.target.value)}
+                className="w-full h-10 pl-3 pr-8 rounded-[12px] border border-border-strong bg-surface text-body-s text-text appearance-none focus:outline-none focus:border-primary cursor-pointer"
+              >
+                <option value="base">Base (All stores)</option>
+                {cityColumns.map((col) => (
+                  <option key={col.key} value={col.key}>
+                    {col.cityName}
+                  </option>
+                ))}
+                <option value="kiosk">Kiosk</option>
+                <option value="app">App</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
+            </div>
           </div>
 
           {/* 2. Adjust By */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-[#55647a] uppercase tracking-wider">
+            <label className="text-caption-bold text-text-secondary">
               Adjust by
             </label>
             <input
@@ -92,23 +106,23 @@ export function BulkAdjustModal() {
               value={adjustText}
               onChange={(e) => setAdjustText(e.target.value)}
               placeholder="+₹10 or +5%"
-              className="w-full h-10 px-3 rounded-xl border border-[#7f8ca0] bg-white text-sm text-[#0f2340] font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#0f2340]/20"
+              className="w-full h-10 px-3 rounded-[12px] border border-border-strong bg-surface text-label text-text focus:outline-none focus:border-primary"
             />
           </div>
 
           {/* 3. Apply to scope */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-[#55647a] uppercase tracking-wider">
+            <label className="text-caption-bold text-text-secondary">
               Apply to
             </label>
-            <div className="grid grid-cols-3 gap-1 p-1 bg-[#f5f7fa] rounded-xl border border-[#dce2ea]">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-background-subtle rounded-[12px]">
               <button
                 type="button"
                 onClick={() => setApplyScope("DRINKS")}
-                className={`py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                className={`h-8 text-caption-bold rounded-[8px] transition-colors cursor-pointer ${
                   applyScope === "DRINKS"
-                    ? "bg-[#0f2340] text-white shadow-2xs"
-                    : "text-[#55647a] hover:text-[#0f2340]"
+                    ? "bg-surface text-text shadow-raised"
+                    : "text-text-secondary hover:text-text"
                 }`}
               >
                 Drinks · {drinksCount}
@@ -116,10 +130,10 @@ export function BulkAdjustModal() {
               <button
                 type="button"
                 onClick={() => setApplyScope("BITES")}
-                className={`py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                className={`h-8 text-caption-bold rounded-[8px] transition-colors cursor-pointer ${
                   applyScope === "BITES"
-                    ? "bg-[#0f2340] text-white shadow-2xs"
-                    : "text-[#55647a] hover:text-[#0f2340]"
+                    ? "bg-surface text-text shadow-raised"
+                    : "text-text-secondary hover:text-text"
                 }`}
               >
                 Bites · {bitesCount}
@@ -127,10 +141,10 @@ export function BulkAdjustModal() {
               <button
                 type="button"
                 onClick={() => setApplyScope("ALL")}
-                className={`py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                className={`h-8 text-caption-bold rounded-[8px] transition-colors cursor-pointer ${
                   applyScope === "ALL"
-                    ? "bg-[#0f2340] text-white shadow-2xs"
-                    : "text-[#55647a] hover:text-[#0f2340]"
+                    ? "bg-surface text-text shadow-raised"
+                    : "text-text-secondary hover:text-text"
                 }`}
               >
                 All · {products.length}
@@ -139,34 +153,34 @@ export function BulkAdjustModal() {
           </div>
 
           {/* Preview Card (Figma 474:229036) */}
-          <div className="rounded-xl bg-[#fffbeb] border border-[#fef3c7] p-3 flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#b45309]">
+          <div className="rounded-[12px] bg-warning-surface p-3 flex flex-col gap-1">
+            <div className="flex items-center gap-1.5 text-caption-bold text-warning">
               <Sparkles className="w-3.5 h-3.5" />
               <span>
-                {adjustText} to {priceList.charAt(0).toUpperCase() + priceList.slice(1)} ·{" "}
+                {adjustText} to {formatPricingColumnLabel(priceList, cityColumns)} ·{" "}
                 {applyScope === "DRINKS" ? drinksCount : applyScope === "BITES" ? bitesCount : products.length}{" "}
                 products
               </span>
             </div>
-            <p className="text-xs text-[#92400e] leading-relaxed">
+            <p className="text-caption text-text-secondary leading-relaxed">
               Updates active prices in grid. Preview and publish when ready.
             </p>
           </div>
         </div>
 
         {/* Footer CTAs */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        <div className="flex items-center justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={() => dispatch(setBulkAdjustOpen(false))}
-            className="px-4 py-2 rounded-xl text-sm font-semibold text-[#55647a] hover:bg-[#f5f7fa] transition-colors"
+            className="h-10 px-4 rounded-[12px] text-label text-text-secondary hover:bg-background-subtle transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleApply}
-            className="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0f2340] text-white hover:bg-[#1c3a66] transition-colors shadow-2xs"
+            className="h-10 px-4 rounded-[12px] text-label bg-primary text-on-primary hover:bg-primary-pressed transition-colors cursor-pointer"
           >
             Apply to grid
           </button>

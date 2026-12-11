@@ -1,15 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { ProductEditor } from "@/components/catalog/product-editor/product-editor";
+import { ProductReviewEditor } from "@/components/catalog/edit-product/product-review-editor";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
 export default function EditProductPage({ params }: PageProps) {
-  const unwrappedParams = React.use(params);
-  const productId = unwrappedParams.id;
+  const { id } = React.use(params);
 
-  return <ProductEditor mode="edit" productId={productId} />;
+  return <ProductReviewEditor productId={id} />;
 }

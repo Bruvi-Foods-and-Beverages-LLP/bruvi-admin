@@ -1,11 +1,21 @@
 import type { Metadata } from "next";
-import { GoodsReceiptView } from "@/components/warehouse/goods-receipt-view";
+import { WarehouseDirectoryView } from "@/components/warehouse/warehouse-directory-view";
 
-export const metadata: Metadata = {
-  title: "Goods Receipt · Warehouse · BRUVI HQ",
-  description: "GRN intake, cold-chain QC inspection, and 3-way invoice matching.",
-};
+export const metadata: Metadata = { title: "Receiving · Warehouse · BRUVI HQ" };
 
-export default function WarehouseReceivingPage() {
-  return <GoodsReceiptView />;
+const first = (value: string | string[] | undefined) =>
+  Array.isArray(value) ? value[0] : value;
+
+export default async function WarehousePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ location_id?: string | string[] }>;
+}) {
+  const query = await searchParams;
+  return (
+    <WarehouseDirectoryView
+      locationId={first(query.location_id)}
+      resource="receipts"
+    />
+  );
 }

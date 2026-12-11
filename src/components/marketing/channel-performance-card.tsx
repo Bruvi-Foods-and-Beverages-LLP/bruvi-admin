@@ -38,8 +38,16 @@ export function ChannelPerformanceCard() {
       </div>
 
       {/* 2. Channel Rows (4 items, ~47px each) */}
-      <div className="w-full flex flex-col divide-y divide-[#f0f4f8]">
-        {channelPerformance.map((ch) => {
+      {channelPerformance.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-center gap-1 py-6">
+          <p className="text-[14px] font-bold text-[#0F2340] font-manrope">No data record</p>
+          <p className="text-[12px] text-[#55647A] font-manrope">
+            7-day channel telemetry will appear once deliveries are recorded.
+          </p>
+        </div>
+      ) : (
+        <div className="w-full flex flex-col divide-y divide-[#f0f4f8]">
+          {channelPerformance.map((ch) => {
           const barColor = getBarColor(ch.theme);
 
           return (
@@ -82,7 +90,8 @@ export function ChannelPerformanceCard() {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

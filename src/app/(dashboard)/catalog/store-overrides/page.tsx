@@ -44,29 +44,29 @@ export default function StoreOverridesPage() {
   };
 
   const headerActions = (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2">
       <button
         type="button"
         onClick={handleExportCSV}
-        className="h-10 px-4 rounded-xl border border-[#dce2ea] bg-white text-xs font-bold text-[#0f2340] hover:bg-[#f5f7fa] transition-colors flex items-center gap-2 shadow-2xs"
+        className="h-9 px-[17.5px] rounded-[12px] border-[1.5px] border-border-input bg-surface text-label text-text hover:bg-background-subtle transition-colors inline-flex items-center gap-2 cursor-pointer"
       >
-        <Download className="w-3.5 h-3.5 text-[#55647a]" />
-        Export
+        <Download className="w-4 h-4 text-text-secondary" />
+        <span>Export</span>
       </button>
 
       <button
         type="button"
         onClick={() => dispatch(setDrawerOpen(true))}
-        className="h-10 px-4 rounded-xl bg-[#0f2340] text-xs font-bold text-white hover:bg-[#1c3a66] transition-colors flex items-center gap-2 shadow-2xs"
+        className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-label text-on-primary transition-colors inline-flex items-center gap-2 cursor-pointer"
       >
-        <Plus className="w-3.5 h-3.5" />
-        Add override
+        <Plus className="w-4 h-4" />
+        <span>Add override</span>
       </button>
     </div>
   );
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-24">
+    <div className="w-full flex flex-col gap-6 pb-24">
       {/* 1. Header (Figma 474:229196) */}
       <CatalogPageHeader
         activeNavTab="Store overrides"

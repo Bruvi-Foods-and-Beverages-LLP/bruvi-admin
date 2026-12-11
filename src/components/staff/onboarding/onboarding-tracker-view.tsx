@@ -156,7 +156,7 @@ function HireTracker({ hireId }: { hireId: string }) {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[1136px] space-y-6">
+    <div className="w-full space-y-6">
       <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -445,7 +445,7 @@ function HiresInProgress() {
   if (!items) return <Loading text="Loading hires…" />;
 
   return (
-    <div className="mx-auto w-full max-w-[1136px] space-y-6">
+    <div className="w-full space-y-6">
       <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>

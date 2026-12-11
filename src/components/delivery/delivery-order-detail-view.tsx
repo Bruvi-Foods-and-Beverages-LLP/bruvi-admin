@@ -2,91 +2,139 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { BruviIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  DeliveryModuleHeader,
-  DeliveryTabBar,
-} from "@/components/delivery/delivery-header-and-tabs";
-import { useDeliveryOrdersVM } from "@/hooks/use-delivery-viewmodel";
+import { ModuleEmptyState, ModuleQueryBody } from "@/components/feedback/module-state";
+import { DeliveryModuleHeader, DeliveryTabBar } from "@/components/delivery/delivery-header-and-tabs";
+import { AssignRiderDrawer } from "@/components/delivery/assign-rider-drawer";
 import { cn } from "@/lib/utils/cn";
+import {
+  CHANNEL_LABEL,
+  clockIst,
+  dateIst,
+  isNotFound,
+  isUuid,
+  rupees,
+  shortStore,
+  useDeliveryDetail,
+  type DeliveryDetail,
+} from "@/lib/delivery/fleet-api";
+import {
+  FleetMap,
+  LegendDot,
+  TONE_HEX,
+  type FleetMapPin,
+  type FleetMapRoute,
+  type FleetMapStore,
+  type FleetMapTone,
+} from "@/components/delivery/fleet-map";
 
-const TIMELINE_EVENTS = [
-  { time: "9:18:04", title: "Order placed in app · delivery", sub: "Nikhil T. · BRUVI app v3.2 · 2 items · Brigade Trinity, 1.2 km" },
-  { time: "9:18:06", title: "Payment authorised · UPI", sub: "Razorpay · ₹649.95 · UPI ref 4290 7712 0188" },
-  { time: "9:18:33", title: "Auto-accepted by Indiranagar", sub: "Promised 9:46 am · 5 min prep + 24 min average ride" },
-  { time: "9:18:34", title: "Ticket sent to Bar 2 KDS", sub: "KDS-IND-BAR2 · 4th in queue · 2 drinks" },
-  { time: "9:31:12", title: "Started by Arjun S.", sub: "Barista · Bar 2 · waited 12:38 in the 9:30 rush" },
-  { time: "9:33:05", title: "Rider auto-assigned · Farhan S.", sub: "Idle 0.6 km from the store · accepted in 11 s" },
-  { time: "9:36:20", title: "Ready on KDS", sub: "Make time 5:08 · bagged and sealed for delivery" },
-  { time: "9:38:30", title: "Picked up by Farhan S.", sub: "Handover code 7421 sent to the customer · 1.2 km route" },
-  { time: "9:41 now", title: "On the way · 0.8 km left", sub: "ETA 9:46 am · 5 min to go · on time", isCurrent: true },
-];
+const ACTIVE = new Set(["SEARCHING", "ASSIGNED", "AT_STORE", "PICKED_UP", "AT_DROP"]);
+
+const STATUS_LABEL: Record<string, string> = {
+  DELIVERED: "Delivered",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled",
+  RETURNED: "Returned",
+};
+
+function badgeTone(d: DeliveryDetail) {
+  if (d.status === "DELIVERED") return "bg-success-surface text-success";
+  if (d.status === "FAILED" || d.status === "RETURNED" || d.status === "CANCELLED") return "bg-error-surface text-error";
+  if (d.atRisk) return "bg-warning-surface text-warning";
+  return "bg-info-surface text-info";
+}
+
+function timeWithSeconds(iso: string) {
+  return new Date(iso).toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
 
 export function DeliveryOrderDetailView({ orderId }: { orderId: string }) {
-  const router = useRouter();
-  const { orders } = useDeliveryOrdersVM();
+  const valid = isUuid(orderId);
+  const detail = useDeliveryDetail(orderId, valid);
+  const d = detail.data;
+  const notFound = !valid || isNotFound(detail.error);
+  const [assigning, setAssigning] = React.useState(false);
   const [toastMsg, setToastMsg] = React.useState<string | null>(null);
-
-  const order =
-    orders.find((o) => o.id.toLowerCase() === orderId.toLowerCase()) ??
-    orders[3] ??
-    orders[0];
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2800);
   };
 
+  const exportLog = () => {
+    if (!d) return;
+    const csv = [
+      ["Time (IST)", "Event", "Detail", "By"],
+      ...d.timeline.map((e) => [new Date(e.at).toISOString(), e.title, e.detail ?? "", e.actorType]),
+    ]
+      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${d.ref}-timeline.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const active = d ? ACTIVE.has(d.status) : false;
+  const ownFleet = d?.channel === "OWN_FLEET";
+
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+    <div className="w-full flex flex-col gap-5 pb-10">
       <DeliveryModuleHeader
         breadcrumb={[
           { label: "Delivery", href: "/delivery" },
           { label: "Live", href: "/delivery/live" },
-          { label: order.id },
+          { label: d?.ref ?? (notFound ? "Not found" : "…") },
         ]}
-        title={order.id}
+        title={d?.ref ?? (notFound ? "Delivery not found" : "Delivery")}
         badge={
-          <span className="inline-flex items-center rounded-[12px] bg-info-surface px-2.5 py-0.5 text-caption-bold text-info">
-            {order.stage}
-          </span>
+          d ? (
+            <span className={cn("inline-flex items-center rounded-[12px] px-2.5 py-0.5 text-caption-bold", badgeTone(d))}>
+              {d.stage ?? STATUS_LABEL[d.status] ?? d.status}
+            </span>
+          ) : undefined
         }
-        subtitle={`BRUVI delivery · ${order.store} · ${order.customerName} · placed 9:18 am · ₹649.95`}
+        subtitle={
+          d
+            ? [
+                CHANNEL_LABEL[d.channel],
+                shortStore(d.store),
+                d.customerName,
+                `placed ${clockIst(d.placedAt)}`,
+                rupees(d.orderValuePaise),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : undefined
+        }
         actions={
-          <>
-            <Button
-              type="button"
-              variant="workspace"
-              size="compact"
-              onClick={() => showToast(`Messaging ${order.customerName}`)}
-              className="px-4"
-            >
-              Message customer
-            </Button>
-            <Button
-              type="button"
-              variant="workspace"
-              size="compact"
-              onClick={() =>
-                showToast(`Calling ${order.rider ?? "assigned rider"}`)
-              }
-              className="px-4"
-            >
-              Call {order.rider ?? "rider"}
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              size="compact"
-              onClick={() => router.push("/delivery/live")}
-              className="px-4"
-            >
-              Open on Live dispatch
-            </Button>
-          </>
+          d ? (
+            <>
+              {d.orderId && (
+                <Button asChild variant="workspace" size="compact" className="px-4">
+                  <Link href={`/orders/${d.orderId}`}>Open order</Link>
+                </Button>
+              )}
+              {ownFleet && active && (
+                <Button type="button" variant="workspace" size="compact" onClick={() => setAssigning(true)} className="px-4">
+                  {d.riderId ? "Reassign rider" : "Assign rider"}
+                </Button>
+              )}
+              <Button asChild variant="default" size="compact" className="px-4">
+                <Link href="/delivery/live">Open on Live dispatch</Link>
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
@@ -95,307 +143,409 @@ export function DeliveryOrderDetailView({ orderId }: { orderId: string }) {
       {toastMsg && (
         <div className="flex items-center justify-between rounded-[12px] bg-surface-inverse px-4 py-2.5 text-caption text-text-inverse shadow-floating">
           <span>{toastMsg}</span>
-          <button
-            type="button"
-            onClick={() => setToastMsg(null)}
-            className="cursor-pointer text-text-inverse-muted hover:text-text-inverse"
-          >
+          <button type="button" onClick={() => setToastMsg(null)} className="cursor-pointer text-text-inverse-muted hover:text-text-inverse">
             <BruviIcon name="close" size="inline" />
           </button>
         </div>
       )}
 
-      {/* 2-Column Body (720px + 16px + 400px) */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
-        {/* Left Column */}
-        <div className="flex flex-col gap-4">
-          {/* Rider Trail */}
-          <Card className="flex flex-col gap-4 rounded-[16px] p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-title text-text">Rider trail</h2>
-                <p className="mt-0.5 text-caption text-text-secondary">
-                  {order.rider ?? "Farhan S."} · updated 9:41 am · ping every 15 s
-                </p>
-              </div>
-              <Link
-                href="/delivery/live"
-                className="text-label-semi text-primary hover:underline"
-              >
+      {notFound ? (
+        <Card className="rounded-[16px]">
+          <ModuleEmptyState
+            icon="delivery"
+            title="Delivery not found"
+            description="This delivery doesn't exist or isn't in a store you manage. Pick one from Live dispatch."
+            actionLabel="Back to Live dispatch"
+            actionHref="/delivery/live"
+          />
+        </Card>
+      ) : !d ? (
+        <ModuleQueryBody error={detail.error} retry={() => detail.refetch()} label="Loading delivery…" />
+      ) : (
+        <DetailBody d={d} onExport={exportLog} />
+      )}
+
+      <AssignRiderDrawer
+        delivery={assigning && d ? d : null}
+        onClose={() => setAssigning(false)}
+        onAssigned={(msg) => {
+          setAssigning(false);
+          showToast(msg);
+        }}
+      />
+    </div>
+  );
+}
+
+function DetailBody({ d, onExport }: { d: DeliveryDetail; onExport: () => void }) {
+  const ownFleet = d.channel === "OWN_FLEET";
+  const active = ACTIVE.has(d.status);
+  const p = d.promise;
+  const spare = p.minutesToSpare;
+  const currentStep = p.steps.findIndex((s) => !s.done);
+
+  return (
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="flex flex-col gap-4">
+        {/* Rider trail */}
+        <Card className="flex flex-col gap-4 rounded-[16px] p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-title text-text">{ownFleet ? "Rider trail" : "Partner delivery"}</h2>
+              <p className="mt-0.5 text-caption text-text-secondary">
+                {[d.riderName ?? (d.status === "SEARCHING" ? "No rider yet" : null), active ? "auto-refresh every 10 s" : dateIst(d.placedAt)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+            {active && (
+              <Link href="/delivery/live" className="text-label-semi text-primary hover:underline">
                 Follow live →
               </Link>
-            </div>
+            )}
+          </div>
 
-            <div className="relative h-[220px] w-full overflow-hidden rounded-[12px] border border-border bg-surface-warm/60">
-              <svg
-                viewBox="0 0 600 220"
-                className="absolute inset-0 h-full w-full"
-                preserveAspectRatio="none"
-              >
-                <path
-                  d="M70 175 L 260 120 L 380 85 L 510 55"
-                  fill="none"
-                  stroke="#1c3a66"
-                  strokeWidth="3"
-                  strokeDasharray="6 4"
-                />
-              </svg>
-              <span className="absolute top-[74%] left-[12%] rounded-[12px] border border-border bg-surface px-2.5 py-1 text-caption-bold text-text shadow-card">
-                ● {order.store}
-              </span>
-              <span className="absolute top-[36%] left-[60%] -translate-x-1/2 rounded-[12px] bg-primary px-3 py-1 text-caption-bold text-text-inverse shadow-card tnum">
-                ● {order.rider ?? "Farhan S."} · 0.8 km left
-              </span>
-              <span className="absolute top-[18%] right-[6%] rounded-[12px] border border-border bg-surface px-2.5 py-1 text-caption-bold text-text shadow-card">
-                ● Brigade Trinity
-              </span>
-            </div>
+          <TrailMap d={d} active={active} />
 
-            <div className="grid grid-cols-2 gap-4 border-t border-border pt-3 sm:grid-cols-4">
-              <div>
-                <p className="text-caption text-text-muted">Stage</p>
-                <p className="mt-0.5 text-label-semi text-text">{order.stage}</p>
-              </div>
-              <div>
-                <p className="text-caption text-text-muted">Route</p>
-                <p className="mt-0.5 text-label-semi text-text tnum">
-                  0.8 of {order.routeKm} left
-                </p>
-              </div>
-              <div>
-                <p className="text-caption text-text-muted">ETA</p>
-                <p className="mt-0.5 text-label-semi text-success tnum">
-                  {order.etaLabel} · on time
-                </p>
-              </div>
-              <div>
-                <p className="text-caption text-text-muted">Handover code</p>
-                <p className="mt-0.5 text-heading-s text-text tnum">
-                  {order.handoverCode}
-                </p>
-              </div>
+          <div className="grid grid-cols-2 gap-4 border-t border-border pt-3 sm:grid-cols-4">
+            <div>
+              <p className="text-caption text-text-muted">Stage</p>
+              <p className="mt-0.5 text-label-semi text-text">{d.stage ?? STATUS_LABEL[d.status] ?? d.status}</p>
             </div>
-          </Card>
-
-          {/* Timeline · 9 events */}
-          <Card className="flex flex-col gap-4 rounded-[16px] p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-title text-text">Timeline · 9 events</h2>
-                <p className="mt-0.5 text-caption text-text-muted">
-                  Store clock · IST
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => showToast(`Exported timeline log for ${order.id}`)}
-                className="cursor-pointer text-label-semi text-primary hover:underline"
-              >
-                Export log
-              </button>
+            <div>
+              <p className="text-caption text-text-muted">Route</p>
+              <p className="mt-0.5 text-label-semi text-text tnum">
+                {d.distanceKm === null
+                  ? "—"
+                  : d.remainingKm !== null && active
+                    ? `${d.remainingKm} of ${d.distanceKm} km left`
+                    : `${d.distanceKm} km`}
+              </p>
             </div>
+            <div>
+              <p className="text-caption text-text-muted">{d.deliveredAt ? "Delivered" : "ETA"}</p>
+              <p className={cn("mt-0.5 text-label-semi tnum", d.late ? "text-warning" : "text-success")}>
+                {d.deliveredAt
+                  ? clockIst(d.deliveredAt)
+                  : d.etaAt || p.expectedAt
+                    ? `${clockIst(d.etaAt ?? p.expectedAt)} · ${d.late ? `${d.minutesLate} min late` : "on time"}`
+                    : "—"}
+              </p>
+            </div>
+            <div>
+              <p className="text-caption text-text-muted">Handover code</p>
+              <p className="mt-0.5 text-heading-s text-text tnum">{d.handoverCode ?? "—"}</p>
+            </div>
+          </div>
+        </Card>
 
+        {/* Timeline */}
+        <Card className="flex flex-col gap-4 rounded-[16px] p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-title text-text tnum">Timeline · {d.timeline.length} events</h2>
+              <p className="mt-0.5 text-caption text-text-muted">Store clock · IST</p>
+            </div>
+            <button
+              type="button"
+              onClick={onExport}
+              disabled={d.timeline.length === 0}
+              className="cursor-pointer text-label-semi text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Export log
+            </button>
+          </div>
+
+          {d.timeline.length === 0 ? (
+            <ModuleEmptyState compact icon="time" title="No events yet" description="Events appear as the order moves through dispatch." />
+          ) : (
             <div className="space-y-4">
-              {TIMELINE_EVENTS.map((ev) => (
-                <div key={ev.time} className="flex items-start gap-4">
-                  <span
-                    className={cn(
-                      "w-16 shrink-0 text-caption tnum",
-                      ev.isCurrent
-                        ? "text-label-semi text-text"
-                        : "text-text-muted",
-                    )}
-                  >
-                    {ev.time}
+              {d.timeline.map((ev, i) => {
+                const isCurrent = active && i === d.timeline.length - 1;
+                return (
+                  <div key={ev.id} className="flex items-start gap-4">
+                    <span className={cn("w-16 shrink-0 text-caption tnum", isCurrent ? "text-label-semi text-text" : "text-text-muted")}>
+                      {timeWithSeconds(ev.at)}
+                    </span>
+                    <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", isCurrent ? "bg-primary" : "bg-border-strong")} />
+                    <div className="min-w-0">
+                      <p className="text-label-semi text-text">{ev.title}</p>
+                      {ev.detail && <p className="mt-0.5 text-caption text-text-secondary">{ev.detail}</p>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {active && (
+            <div className="space-y-2 border-t border-border pt-3 text-caption">
+              <p className="text-overline uppercase text-text-muted">UP NEXT</p>
+              {p.steps
+                .filter((s) => !s.done)
+                .map((s, i) => (
+                  <div key={s.key} className="flex items-start gap-4 text-text-secondary">
+                    <span className="w-16 shrink-0 tnum">{i === 0 && (d.etaAt ?? p.expectedAt) ? `~${clockIst(d.etaAt ?? p.expectedAt)}` : "–"}</span>
+                    <span>
+                      {s.label}
+                      {s.key === "delivered" && d.handoverCode ? ` · customer reads code ${d.handoverCode} back to the rider` : ""}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {d.incidents.length > 0 && (
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="text-overline uppercase text-text-muted">INCIDENTS</p>
+              {d.incidents.map((inc) => (
+                <Link
+                  key={inc.id}
+                  href={`/delivery/incidents/${inc.id}`}
+                  className="flex items-center justify-between gap-3 text-caption hover:underline"
+                >
+                  <span className="text-text">
+                    <strong className="text-label-semi">{inc.code}</strong> · {inc.title}
                   </span>
-                  <span
-                    className={cn(
-                      "mt-1.5 h-2 w-2 shrink-0 rounded-full",
-                      ev.isCurrent ? "bg-primary" : "bg-border-strong",
+                  <span className={cn("text-caption-bold", inc.status === "OPEN" ? "text-error" : "text-text-muted")}>
+                    {inc.status === "OPEN" ? "Open" : "Resolved"}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        {/* Promise */}
+        <div className="rounded-[16px] bg-surface-inverse p-5 text-text-inverse shadow-card">
+          <div className="flex items-center justify-between">
+            <span className="text-overline uppercase text-text-inverse-secondary">PROMISE</span>
+            {spare !== null && (
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-[12px] bg-surface-inverse-raised px-2.5 py-0.5 text-caption-bold tnum",
+                  spare >= 0 ? "text-success-on-dark" : "text-warning",
+                )}
+              >
+                {spare >= 0 ? `${spare} min to spare` : `${Math.abs(spare)} min late`}
+              </span>
+            )}
+          </div>
+          <div className="mt-2 flex flex-wrap items-baseline gap-2.5">
+            <span className="text-display-s text-text-inverse tnum">{p.promisedAt ? clockIst(p.promisedAt) : "—"}</span>
+            <span className="text-caption text-text-inverse-secondary tnum">
+              placed at {clockIst(d.placedAt)}
+              {p.doorToDoorMinutes !== null ? ` · ${p.doorToDoorMinutes} min door to door` : ""}
+            </span>
+          </div>
+          <div className="mt-4 grid gap-2 text-caption" style={{ gridTemplateColumns: `repeat(${Math.max(p.steps.length, 1)}, minmax(0, 1fr))` }}>
+            {p.steps.map((step, i) => (
+              <div key={step.key} className="space-y-1.5">
+                <div className={cn("h-1.5 w-full rounded-full", step.done ? "bg-accent" : "bg-surface-inverse-raised")} />
+                <p className={cn(i === currentStep ? "text-label-semi text-text-inverse" : "text-text-inverse-muted")}>{step.label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Rider */}
+        <Card className="flex flex-col gap-4 rounded-[16px] p-5">
+          {d.rider ? (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-brand text-label-semi text-primary">
+                    {d.rider.initials}
+                  </span>
+                  <div>
+                    {d.rider.id ? (
+                      <Link href={`/delivery/riders/${d.rider.id}`} className="text-label-semi text-text hover:underline">
+                        {d.rider.name}
+                      </Link>
+                    ) : (
+                      <p className="text-label-semi text-text">{d.rider.name}</p>
                     )}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-label-semi text-text">{ev.title}</p>
-                    <p className="mt-0.5 text-caption text-text-secondary">
-                      {ev.sub}
+                    <p className="text-caption text-text-secondary">
+                      {[
+                        d.rider.partner ? "Partner rider" : shortStore(d.store),
+                        d.rider.vehicleLabel,
+                        d.rider.shiftSince ? `since ${clockIst(d.rider.shiftSince)}` : null,
+                        d.rider.phoneMasked,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </div>
                 </div>
-              ))}
-            </div>
-
-            <div className="space-y-2 border-t border-border pt-3 text-caption">
-              <p className="text-overline uppercase text-text-muted">UP NEXT</p>
-              <div className="flex items-start gap-4 text-text-secondary">
-                <span className="w-16 shrink-0 tnum">~9:46</span>
-                <span>
-                  At the door · {order.customerName} reads code{" "}
-                  {order.handoverCode} back to the rider
-                </span>
+                {d.rider.statusLabel && (
+                  <span className="inline-flex shrink-0 items-center rounded-[12px] bg-info-surface px-2.5 py-0.5 text-caption-bold text-info">
+                    {d.rider.statusLabel}
+                  </span>
+                )}
               </div>
-              <div className="flex items-start gap-4 text-text-secondary">
-                <span className="w-16 shrink-0">–</span>
-                <span>
-                  Delivered · the app offers a tip, which goes to{" "}
-                  {order.rider ?? "Farhan S."} whole
-                </span>
-              </div>
-            </div>
-          </Card>
-        </div>
 
-        {/* Right Column (400px) */}
-        <div className="flex flex-col gap-4">
-          {/* Promise Card */}
-          <div className="rounded-[16px] bg-surface-inverse p-5 text-text-inverse shadow-card">
-            <div className="flex items-center justify-between">
-              <span className="text-overline uppercase text-text-inverse-secondary">
-                PROMISE
-              </span>
-              <span className="inline-flex items-center rounded-[12px] bg-surface-inverse-raised px-2.5 py-0.5 text-caption-bold text-success-on-dark tnum">
-                5 min to spare
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2.5">
-              <span className="text-display-s text-text-inverse tnum">9:46</span>
-              <span className="text-caption text-text-inverse-secondary tnum">
-                promised at 9:18 · 28 min door to door
-              </span>
-            </div>
-            <div className="mt-4 grid grid-cols-4 gap-2 text-caption">
-              {["Accepted", "Made", "On the way", "Delivered"].map((step, i) => (
-                <div key={step} className="space-y-1.5">
-                  <div
-                    className={cn(
-                      "h-1.5 w-full rounded-full",
-                      i <= 2 ? "bg-accent" : "bg-surface-inverse-raised",
-                    )}
-                  />
-                  <p
-                    className={cn(
-                      i === 2
-                        ? "text-label-semi text-text-inverse"
-                        : "text-text-inverse-muted",
-                    )}
-                  >
-                    {step}
-                  </p>
+              {!d.rider.partner && (
+                <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
+                  <div>
+                    <p className="text-caption text-text-muted">Rating</p>
+                    <p className="mt-0.5 text-label-semi text-text tnum">{d.rider.rating ? `${d.rider.rating} ★` : "—"}</p>
+                  </div>
+                  <div>
+                    <p className="text-caption text-text-muted">Drops today</p>
+                    <p className="mt-0.5 text-label-semi text-text tnum">{d.rider.dropsToday ?? 0}</p>
+                  </div>
+                  <div>
+                    <p className="text-caption text-text-muted">This drop pays</p>
+                    <p className="mt-0.5 text-label-semi text-text tnum">{rupees(d.money.riderPayPaise)}</p>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
+              )}
+            </>
+          ) : (
+            <ModuleEmptyState
+              compact
+              icon="users"
+              title="No rider yet"
+              description={ownFleet ? "Assign a rider from the header or Live dispatch." : "The partner hasn't shared a rider yet."}
+            />
+          )}
+        </Card>
 
-          {/* Rider Card */}
-          <Card className="flex flex-col gap-4 rounded-[16px] p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-brand text-label-semi text-primary">
-                  FS
-                </span>
-                <div>
-                  <p className="text-label-semi text-text">
-                    {order.rider ?? "Farhan S."}
-                  </p>
-                  <p className="text-caption text-text-secondary">
-                    {order.store} · KA-03-JF-2214 · since 7:00 am
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center rounded-[12px] bg-info-surface px-2.5 py-0.5 text-caption-bold text-info">
-                On a drop
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3 border-t border-border pt-3">
-              <div>
-                <p className="text-caption text-text-muted">Rating</p>
-                <p className="mt-0.5 text-label-semi text-text tnum">4.8 ★</p>
-              </div>
-              <div>
-                <p className="text-caption text-text-muted">Drops today</p>
-                <p className="mt-0.5 text-label-semi text-text tnum">6</p>
-              </div>
-              <div>
-                <p className="text-caption text-text-muted">This drop pays</p>
-                <p className="mt-0.5 text-label-semi text-text tnum">₹22</p>
-              </div>
-            </div>
-          </Card>
-
-          {/* Customer & Address Card */}
-          <Card className="flex flex-col gap-3 rounded-[16px] p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-label-semi text-text">{order.customerName}</p>
-              <span className="text-caption text-text-muted tnum">
-                14 orders · since Jun 2025
-              </span>
-            </div>
-            <p className="text-body-s text-text-secondary tnum">
-              {order.customerPhoneMasked}
+        {/* Customer & address */}
+        <Card className="flex flex-col gap-3 rounded-[16px] p-5">
+          <p className="text-label-semi text-text">{d.customerName ?? "Customer"}</p>
+          {d.customerPhoneMasked && <p className="text-body-s text-text-secondary tnum">{d.customerPhoneMasked}</p>}
+          <div>
+            <p className="text-caption text-text-muted">
+              Drop address{d.distanceKm !== null ? ` · ${d.distanceKm} km from the store` : ""}
+              {d.zone ? ` · ${d.zone.name}` : ""}
             </p>
-            <div>
-              <p className="text-caption text-text-muted">
-                Drop address · {order.routeKm} from the store
-              </p>
-              <p className="mt-0.5 text-label-semi text-text">
-                {order.address}
-              </p>
+            <p className="mt-0.5 text-label-semi text-text">{d.address ?? "—"}</p>
+          </div>
+          {d.noteToRider && (
+            <div className="rounded-[12px] bg-warning-surface p-3 text-caption text-text">Note to rider: “{d.noteToRider}”</div>
+          )}
+          {d.failureReason && (
+            <div className="rounded-[12px] bg-error-surface p-3 text-caption text-text">
+              <strong className="text-caption-bold text-error">{d.failureReason}</strong>
+              {d.failureDetail ? ` · ${d.failureDetail}` : ""}
             </div>
-            {order.noteToRider && (
-              <div className="rounded-[12px] bg-warning-surface p-3 text-caption text-text">
-                Note to rider: “{order.noteToRider}”
+          )}
+        </Card>
+
+        {/* Money */}
+        <Card className="flex flex-col gap-3 rounded-[16px] p-5">
+          <h2 className="text-title text-text">Money</h2>
+          <div className="space-y-2 text-body-s">
+            <div className="flex items-center justify-between">
+              <span className="text-text-secondary">Order value</span>
+              <span className="text-label-semi text-text tnum">{rupees(d.money.orderValuePaise)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-text-secondary">
+                Delivery fee{d.zone ? ` · ${d.zone.name}` : ""}
+                {d.distanceKm !== null ? ` · ${d.distanceKm} km` : ""}
+              </span>
+              <span className="text-label-semi text-text tnum">{rupees(d.money.feePaise)}</span>
+            </div>
+            {ownFleet && (
+              <div className="flex items-center justify-between">
+                <span className="text-text-secondary">Rider pay for this drop</span>
+                <span className="text-label-semi text-text tnum">{rupees(d.money.riderPayPaise)}</span>
               </div>
             )}
-          </Card>
-
-          {/* Money Card */}
-          <Card className="flex flex-col gap-3 rounded-[16px] p-5">
-            <h2 className="text-title text-text">Money</h2>
-            <div className="space-y-2 text-body-s">
+            {!ownFleet && (
               <div className="flex items-center justify-between">
-                <span className="text-text-secondary">Subtotal · 2 drinks</span>
-                <span className="text-label-semi text-text tnum">₹580.00</span>
+                <span className="text-text-secondary">Partner commission</span>
+                <span className="text-label-semi text-error tnum">–{rupees(d.money.partnerCommissionPaise)}</span>
               </div>
+            )}
+            {d.money.refundPaise > 0 && (
               <div className="flex items-center justify-between">
-                <span className="text-text-secondary">
-                  Delivery fee · Zone A · 1.2 km
-                </span>
-                <span className="text-label-semi text-text tnum">
-                  ₹{order.fee}.00
-                </span>
+                <span className="text-text-secondary">Refunded</span>
+                <span className="text-label-semi text-error tnum">–{rupees(d.money.refundPaise)}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-text-secondary">
-                  GST 5% on ₹619 · fee included (CGST 2.5% + SGST 2.5%)
-                </span>
-                <span className="text-label-semi text-text tnum">₹30.95</span>
-              </div>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-3">
-              <span className="text-label-semi text-text">Total paid · UPI</span>
-              <span className="text-heading-s text-text tnum">₹649.95</span>
-            </div>
+            )}
+          </div>
+          {ownFleet && (
             <div className="flex items-center justify-between gap-3 rounded-[12px] bg-surface-warm p-3">
               <div>
-                <p className="text-caption-bold text-category-coffee">
-                  Tip · offered after delivery
-                </p>
+                <p className="text-caption-bold text-category-coffee">Tip · offered after delivery</p>
                 <p className="text-caption text-text-secondary">
-                  Passes to {order.rider ?? "Farhan S."} whole · BRUVI takes
-                  nothing
+                  Passes to {d.riderName ?? "the rider"} whole · BRUVI takes nothing
                 </p>
               </div>
-              <span className="shrink-0 text-caption-bold text-category-coffee">
-                Not yet charged
+              <span className="shrink-0 text-caption-bold text-category-coffee tnum">
+                {d.money.tipPaise > 0 ? rupees(d.money.tipPaise) : d.status === "DELIVERED" ? "No tip" : "Not yet charged"}
               </span>
             </div>
+          )}
+          {ownFleet && (
             <p className="text-caption text-text-muted tnum">
-              ₹119 more would have made delivery free. The ₹39 fee covers ₹41 of
-              rider cost on this drop.
+              {d.money.toFreeDeliveryPaise !== null && d.money.toFreeDeliveryPaise > 0
+                ? `${rupees(d.money.toFreeDeliveryPaise)} more would have made delivery free. `
+                : ""}
+              The {rupees(d.money.feePaise)} fee covers {rupees(d.money.riderPayPaise)} of rider cost on this drop.
             </p>
-          </Card>
-        </div>
+          )}
+        </Card>
       </div>
+    </div>
+  );
+}
+
+function TrailMap({ d, active }: { d: DeliveryDetail; active: boolean }) {
+  const g = d.geo;
+  const { stores, pins, routes } = React.useMemo(() => {
+    if (!g) return { stores: [] as FleetMapStore[], pins: [] as FleetMapPin[], routes: [] as FleetMapRoute[] };
+    const tone: FleetMapTone = d.atRisk ? "warning" : d.status === "DELIVERED" ? "success" : d.status === "FAILED" || d.status === "RETURNED" ? "error" : "brand";
+    const mapPins: FleetMapPin[] = [
+      { id: "drop", kind: "drop", lat: g.drop.lat, lng: g.drop.lng, tone: d.status === "DELIVERED" ? "success" : tone, title: `Drop · ${d.address ?? d.customerName ?? ""}` },
+    ];
+    if (g.rider && active) {
+      mapPins.push({ id: "rider", kind: "rider", lat: g.rider.lat, lng: g.rider.lng, tone, title: `${d.riderName ?? "Rider"} · ${d.stageMeta ?? d.stage ?? ""}` });
+    }
+    const mapRoutes: FleetMapRoute[] = [{ id: "route", path: [g.store, g.drop], tone: "muted", dashed: true }];
+    if (g.rider && active && d.status !== "AT_DROP") mapRoutes.push({ id: "left", path: [g.rider, g.drop], tone, dashed: false });
+    return {
+      stores: [{ id: d.outletId, name: d.store, lat: g.store.lat, lng: g.store.lng }],
+      pins: mapPins,
+      routes: mapRoutes,
+    };
+  }, [g, d, active]);
+
+  if (!g) {
+    return (
+      <div className="flex h-[220px] w-full items-center justify-center rounded-[12px] border border-border bg-background-subtle">
+        <ModuleEmptyState compact icon="map" title="No map for this delivery" description="The store has no map pin yet. Set it on the Store page." />
+      </div>
+    );
+  }
+  const approx = g.drop.approx || !!g.rider?.approx;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <FleetMap
+        stores={stores}
+        pins={pins}
+        routes={routes}
+        fitKey={d.id}
+        height={240}
+        legend={
+          <>
+            <LegendDot color="#0F2340" label={shortStore(d.store)} />
+            {active && g.rider && <LegendDot color={TONE_HEX.brand} label={d.riderName ?? "Rider"} />}
+            <LegendDot color={d.status === "DELIVERED" ? TONE_HEX.success : TONE_HEX.brand} label="Drop" />
+          </>
+        }
+      />
+      {approx && (
+        <p className="text-caption text-text-muted">
+          {g.drop.approx ? "The order has no drop pin, so the drop is placed at its distance from the store. " : ""}
+          {g.rider?.approx && active ? "No live GPS from the rider yet; the dot follows the delivery stage." : ""}
+        </p>
+      )}
     </div>
   );
 }

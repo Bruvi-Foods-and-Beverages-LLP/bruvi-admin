@@ -1,4 +1,110 @@
-import type { AdminAuthResponse, AdminUser } from "../types";
+import type { AdminAuthResponse, AdminUser, AccountLockDetails, SignInOptions, TwoStepChallenge } from "../types";
+
+/** A sign-in call failed; `code` is the backend's machine code (TWO_STEP_INVALID_CODE, GOOGLE_NO_ACCOUNT …). */
+export class AdminAuthError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly details: Record<string, unknown> | null;
+
+  constructor(message: string, status: number, code: string | null, details: Record<string, unknown> | null) {
+    super(message);
+    this.name = "AdminAuthError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+/** The password was right; the emailed code comes next (Figma A003). */
+export class AdminTwoStepRequiredError extends Error {
+  readonly challenge: TwoStepChallenge;
+
+  constructor(challenge: TwoStepChallenge) {
+    super("Enter the code we emailed you.");
+    this.name = "AdminTwoStepRequiredError";
+    this.challenge = challenge;
+  }
+}
+
+const TRUSTED_DEVICE_KEY = "bruvi_hq_trusted_device";
+
+interface StoredTrustedDevice {
+  email: string;
+  token: string;
+  expiresAt: string;
+}
+
+function readTrustedDevice(email: string): string | undefined {
+  try {
+    const raw = localStorage.getItem(TRUSTED_DEVICE_KEY);
+    if (!raw) return undefined;
+    const stored = JSON.parse(raw) as StoredTrustedDevice;
+    if (stored.email !== email || Date.parse(stored.expiresAt) <= Date.now()) return undefined;
+    return stored.token;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveTrustedDevice(email: string, device: { token: string; expiresAt: string }) {
+  try {
+    localStorage.setItem(TRUSTED_DEVICE_KEY, JSON.stringify({ email, ...device } satisfies StoredTrustedDevice));
+  } catch {
+    // storage blocked: the code is asked for next time
+  }
+}
+
+interface Envelope<T> {
+  success?: boolean;
+  message?: string | string[];
+  code?: string;
+  details?: unknown;
+  data?: T;
+}
+
+/** POST to the BFF and unwrap `{ success, data }`, turning failures into AdminAuthError. */
+async function postAuth<T>(path: string, body: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/proxy/admin/auth/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new AdminAuthError("Unable to reach the sign-in server. Check your connection and try again.", 0, null, null);
+  }
+  let data: Envelope<T> | null = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok || !data?.success || data.data === undefined) {
+    const raw = data?.message;
+    const message = (Array.isArray(raw) ? raw[0] : raw) || "Sign-in failed. Try again.";
+    const details = data?.details && typeof data.details === "object" ? (data.details as Record<string, unknown>) : null;
+    throw new AdminAuthError(message, response.status, data?.code ?? null, details);
+  }
+  return data.data;
+}
+
+/** The backend answered 423 ACCOUNT_LOCKED (5 failed passwords in 15 minutes, Figma A006). */
+export class AdminAccountLockedError extends Error {
+  readonly details: AccountLockDetails;
+
+  constructor(message: string, details: AccountLockDetails) {
+    super(message);
+    this.name = "AdminAccountLockedError";
+    this.details = details;
+  }
+}
+
+function isLockDetails(value: unknown): value is AccountLockDetails {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.lockedUntil === "string" && Array.isArray(v.attempts);
+}
 
 const TOKEN_KEY = "bruvi_hq_admin_token";
 const REFRESH_KEY = "bruvi_hq_admin_refresh_token";
@@ -25,41 +131,70 @@ export class AdminAuthClient {
     password: string,
     rememberWorkstation = false
   ): Promise<AdminAuthResponse> {
+    const normalized = email.trim().toLowerCase();
     const payload = {
-      email: email.trim().toLowerCase(),
+      email: normalized,
       password,
       rememberWorkstation,
+      trustedDeviceToken: typeof window === "undefined" ? undefined : readTrustedDevice(normalized),
     };
 
-    let response: Response;
-    let data: { success?: boolean; message?: string; data?: AdminAuthResponse } | null = null;
-
+    let result: AdminAuthResponse | { twoStepRequired: true; challenge: TwoStepChallenge };
     try {
-      response = await fetch("/api/proxy/admin/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-    } catch {
-      throw new Error("Unable to reach authentication server. Please ensure the backend is running.");
+      result = await postAuth("login", payload);
+    } catch (err) {
+      if (
+        err instanceof AdminAuthError &&
+        err.status === 423 &&
+        err.code === "ACCOUNT_LOCKED" &&
+        isLockDetails(err.details)
+      ) {
+        throw new AdminAccountLockedError(err.message, err.details);
+      }
+      throw err;
     }
 
+    if ("twoStepRequired" in result && result.twoStepRequired) {
+      throw new AdminTwoStepRequiredError(result.challenge);
+    }
+    const auth = result as AdminAuthResponse;
+    this.persistSession(auth);
+    return auth;
+  }
+
+  /** Figma A003: check the emailed code and sign in. */
+  static async verifyTwoStep(
+    email: string,
+    challengeToken: string,
+    code: string,
+    trustDevice: boolean
+  ): Promise<AdminAuthResponse> {
+    const auth = await postAuth<AdminAuthResponse>("login/verify", { challengeToken, code, trustDevice });
+    if (auth.trustedDevice?.token) saveTrustedDevice(email.trim().toLowerCase(), auth.trustedDevice);
+    this.persistSession(auth);
+    return auth;
+  }
+
+  static async resendTwoStep(challengeToken: string): Promise<TwoStepChallenge> {
+    const res = await postAuth<{ challenge: TwoStepChallenge }>("login/resend", { challengeToken });
+    return res.challenge;
+  }
+
+  /** "Continue with Google Workspace": the code from Google's popup becomes an HQ session. */
+  static async loginWithGoogle(code: string): Promise<AdminAuthResponse> {
+    const auth = await postAuth<AdminAuthResponse>("google", { code });
+    this.persistSession(auth);
+    return auth;
+  }
+
+  static async signInOptions(): Promise<SignInOptions | null> {
     try {
-      data = await response.json();
+      const res = await fetch("/api/proxy/admin/auth/sign-in-options", { cache: "no-store" });
+      const data = (await res.json()) as Envelope<SignInOptions>;
+      return res.ok && data.success && data.data ? data.data : null;
     } catch {
-      data = null;
+      return null;
     }
-
-    if (!response || !response.ok || !data || !data.success || !data.data) {
-      const errorMessage = data?.message || "Invalid corporate credentials or unauthorized access.";
-      throw new Error(errorMessage);
-    }
-
-    const authResponse: AdminAuthResponse = data.data;
-    this.persistSession(authResponse);
-    return authResponse;
   }
 
   /**
@@ -101,14 +236,33 @@ export class AdminAuthClient {
   /**
    * Get active token (prefers localStorage, falls back to cookie)
    */
+  private static isCustomerScopedToken(token: string): boolean {
+    try {
+      const parts = token.split(".");
+      if (parts.length !== 3) return false;
+      const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const json = JSON.parse(atob(base64)) as { role?: string; appSurface?: string };
+      return json.role === "CUSTOMER" || json.appSurface === "CUSTOMER_MOBILE";
+    } catch {
+      return false;
+    }
+  }
+
   static getToken(): string | null {
     if (typeof window === "undefined") return null;
     try {
       const local = localStorage.getItem(TOKEN_KEY);
-      if (local && local.trim().length > 0) return local;
-      return this.getCookie("bruvi_admin_token");
+      if (local && local.trim().length > 0 && !this.isCustomerScopedToken(local)) {
+        return local;
+      }
+      const cookie = this.getCookie("bruvi_admin_token");
+      if (cookie && !this.isCustomerScopedToken(cookie)) {
+        return cookie;
+      }
+      return null;
     } catch {
-      return this.getCookie("bruvi_admin_token");
+      const cookie = this.getCookie("bruvi_admin_token");
+      return cookie && !this.isCustomerScopedToken(cookie) ? cookie : null;
     }
   }
 
@@ -188,6 +342,9 @@ export class AdminAuthClient {
       }
 
       const accessToken = refreshPayload.accessToken || (refreshPayload as { token?: string }).token;
+      if (!accessToken || this.isCustomerScopedToken(accessToken)) {
+        return null;
+      }
       const newRefreshToken = refreshPayload.refreshToken;
       const expiresInSeconds =
         refreshPayload.expiresInSeconds ||

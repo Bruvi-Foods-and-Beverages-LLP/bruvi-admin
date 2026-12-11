@@ -177,8 +177,8 @@ export interface LoyaltyTransactionItem {
   id: string;
   userId: string;
   customerName: string;
-  customerCode?: string;
-  customerTier?: string;
+  customerCode?: string | null;
+  customerTier?: string | null;
   customerEmail: string;
   customerPhone?: string;
   storeName?: string;
@@ -207,6 +207,8 @@ export interface LoyaltyTransactionsResponse {
     title: string;
     description: string;
     actor: string;
+    /** Store of the first flagged transaction, when the ledger recorded one. */
+    storeName?: string | null;
     isFrozen?: boolean;
   };
   summaryToday?: {

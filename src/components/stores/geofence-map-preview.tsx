@@ -176,33 +176,53 @@ export function GeofenceMapPreview({
         </div>
       </div>
 
-      {/* 2. Geofence Slider Controls (Figma: 258x160) */}
-      <div className="flex-1 flex flex-col justify-between py-1 h-[160px]">
+      {/* 2. Geofence Slider Controls (Figma 474:223100: 258x160) */}
+      <div className="flex-1 min-w-0 flex flex-col justify-center gap-3 min-h-[160px]">
         {/* Top Metric Header */}
-        <div className="flex items-center justify-between">
-          <span className="text-body-s font-bold text-[#0F2340]">Geofence radius</span>
-          <span className="text-price-s text-[#0F2340] font-extrabold">{radius} m</span>
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor="geofence-radius-slider" className="text-label text-text">
+            Geofence radius
+          </label>
+          <span className="text-price-s text-text tnum">{radius} m</span>
         </div>
 
-        {/* Interactive Slider */}
-        <div className="flex flex-col gap-1.5 my-auto">
-          <input
-            type="range"
-            min={25}
-            max={150}
-            step={5}
-            value={radius}
-            onChange={(e) => onRadiusChange(Number(e.target.value))}
-            className="w-full h-2 bg-[#dce2ea] rounded-lg appearance-none cursor-pointer accent-[#1C3A66]"
-          />
-          <div className="flex items-center justify-between text-[11px] text-[#7F8CA0] font-medium">
+        {/* Interactive Slider (Figma 474:223104: 4px track + 20px thumb) */}
+        <div className="flex flex-col gap-2">
+          <div className="relative h-6 flex items-center">
+            <div className="w-full h-1 rounded-[2px] bg-track overflow-hidden">
+              <div
+                className="h-full bg-primary rounded-[2px]"
+                style={{ width: `${Math.min(100, Math.max(0, ((radius - 25) / 125) * 100))}%` }}
+              />
+            </div>
+            <div
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-surface border-2 border-primary shadow-2xs"
+              style={{
+                left: `calc(${Math.min(100, Math.max(0, ((radius - 25) / 125) * 100))}% + ${
+                  10 - ((radius - 25) / 125) * 20
+                }px)`,
+              }}
+            />
+            <input
+              id="geofence-radius-slider"
+              type="range"
+              min={25}
+              max={150}
+              step={5}
+              value={radius}
+              onChange={(e) => onRadiusChange(Number(e.target.value))}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            />
+          </div>
+          <div className="flex items-center justify-between text-caption text-text-muted tnum">
             <span>25 m</span>
             <span>150 m</span>
           </div>
         </div>
 
         {/* Bottom Explanatory Caption */}
-        <p className="text-caption text-[#55647A] leading-relaxed">
+        <p className="text-caption text-text-secondary">
           App orders start brewing when a customer enters this radius.
         </p>
       </div>

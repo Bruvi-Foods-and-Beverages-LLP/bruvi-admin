@@ -13,6 +13,8 @@ export function proxy(request: NextRequest) {
 
   // 1. Session Boundary Routing
   const isAuthPage = pathname === "/login";
+  // Sign-in flow pages a signed-out visitor must reach (A003 code, A006 account locked)
+  const isPublicAuthPage = pathname === "/locked" || pathname === "/verify";
   const isPublicAsset =
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
@@ -20,7 +22,7 @@ export function proxy(request: NextRequest) {
     /\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$/.test(pathname);
 
   // If unauthenticated user attempts to visit protected dashboard routes, redirect to /login
-  if (!isAuthenticated && !isAuthPage && !isPublicAsset) {
+  if (!isAuthenticated && !isAuthPage && !isPublicAuthPage && !isPublicAsset) {
     const redirectUrl = new URL("/login", request.url);
     const returnPath = pathname + search;
     if (returnPath !== "/") {

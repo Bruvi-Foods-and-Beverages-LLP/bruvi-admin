@@ -46,6 +46,7 @@ export interface StoreAnalyticsRow {
     name: string;
     sold: number;
     sharePct: number;
+    imageUrl?: string | null;
     tone: "coffee" | "matcha";
   }>;
 }

@@ -73,7 +73,7 @@ export function RouteRbacGuard({ children }: RouteRbacGuardProps) {
     return pathname.startsWith(item.href);
   });
 
-  if (matchedItem && !canAccessNavItem(matchedItem, hasPermission)) {
+  if (matchedItem && !canAccessNavItem(matchedItem, hasPermission, user?.role)) {
     const needed =
       matchedItem.anyCapability?.[0] ??
       matchedItem.requiredCapability ??
@@ -89,7 +89,9 @@ export function RouteRbacGuard({ children }: RouteRbacGuardProps) {
         description={
           matchedItem.title === "Finance"
             ? "Finance shows network revenue, payments, settlements and tax for all 12 stores. Your current role covers your own assigned store’s sales and shift reports."
-            : `${matchedItem.title} requires the '${needed}' capability. Your current role (${roleSlug}) does not include this permission.`
+            : matchedItem.allowedRoles
+              ? `Your current role (${roleSlug}) cannot open ${matchedItem.title}.`
+              : `${matchedItem.title} requires the '${needed}' capability. Your current role (${roleSlug}) does not include this permission.`
         }
         errorCode={errorCode}
         roleSlug={roleSlug}

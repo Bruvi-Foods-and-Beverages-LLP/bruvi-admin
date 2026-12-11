@@ -39,9 +39,16 @@ export interface InviteStaffDrawerProps {
   open: boolean;
   onClose: () => void;
   onInvited: (result: { fullName: string; hireId: string }) => void;
+  /** Pre-selects the home store when opened from a specific store page. */
+  defaultOutletId?: string;
 }
 
-export function InviteStaffDrawer({ open, onClose, onInvited }: InviteStaffDrawerProps) {
+export function InviteStaffDrawer({
+  open,
+  onClose,
+  onInvited,
+  defaultOutletId,
+}: InviteStaffDrawerProps) {
   const [options, setOptions] = React.useState<OnboardingOptions | null>(null);
   const [stores, setStores] = React.useState<HireableStore[]>([]);
   const [loadingRef, setLoadingRef] = React.useState(false);
@@ -62,6 +69,9 @@ export function InviteStaffDrawer({ open, onClose, onInvited }: InviteStaffDrawe
   React.useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
+    if (defaultOutletId) {
+      setOutletId(defaultOutletId);
+    }
     if (options && stores.length > 0) return;
 
     setLoadingRef(true);
@@ -78,7 +88,9 @@ export function InviteStaffDrawer({ open, onClose, onInvited }: InviteStaffDrawe
               : ["STAFF_APP"],
           );
         }
-        if (!outletId && storeRes.stores.length > 0) {
+        if (defaultOutletId) {
+          setOutletId(defaultOutletId);
+        } else if (!outletId && storeRes.stores.length > 0) {
           setOutletId(storeRes.stores[0].id);
         }
       })
@@ -86,7 +98,7 @@ export function InviteStaffDrawer({ open, onClose, onInvited }: InviteStaffDrawe
         setErrorMsg("Could not load roles and stores. Please try again.");
       })
       .finally(() => setLoadingRef(false));
-  }, [open, options, stores.length, roleId, outletId]);
+  }, [open, options, stores.length, roleId, outletId, defaultOutletId]);
 
   if (!open) return null;
 

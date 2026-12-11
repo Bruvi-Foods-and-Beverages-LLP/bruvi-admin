@@ -109,8 +109,8 @@ export const LoyaltyApi = {
     if (params.search?.trim()) searchParams.set('search', params.search.trim());
     if (params.eventType) searchParams.set('eventType', params.eventType);
     if (params.type) searchParams.set('type', params.type);
-    if (params.store && params.store !== 'All 12' && params.store !== 'all') searchParams.set('store', params.store);
-    if (params.actor && params.actor !== 'Anyone' && params.actor !== 'all') searchParams.set('actor', params.actor);
+    if (params.store && params.store !== 'all') searchParams.set('store', params.store);
+    if (params.actor && params.actor !== 'all') searchParams.set('actor', params.actor);
     if (params.today) searchParams.set('today', 'true');
     if (params.flaggedOnly) searchParams.set('flaggedOnly', 'true');
 
@@ -135,6 +135,24 @@ export const LoyaltyApi = {
   /**
    * POST /v1/admin/loyalty/adjust (A105)
    */
+  /**
+   * Download the points ledger as CSV (GET /admin/loyalty/export.csv). Goes through apiClient so
+   * the admin's bearer token is sent; a plain window.open would hit the API unauthenticated.
+   */
+  async downloadLedgerCsv(filters: { store?: string; actor?: string; type?: string; search?: string } = {}): Promise<void> {
+    const params: Record<string, string> = {};
+    for (const [k, v] of Object.entries(filters)) if (v && v !== 'all') params[k] = v;
+    const blob = await apiClient.get<Blob>('/admin/loyalty/export.csv', { params, responseType: 'blob' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `loyalty-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
   async adjustPoints(payload: ManualAdjustPayload): Promise<{ success: boolean; message: string; newBalance: number }> {
     return await apiClient.post<{ success: boolean; message: string; newBalance: number }>('/admin/loyalty/adjust', payload);
   },

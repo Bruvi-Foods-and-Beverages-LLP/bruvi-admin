@@ -1,5 +1,5 @@
 import type { BruviIconName } from "@/components/icons";
-import type { DomainCapability } from "@/types/auth";
+import type { DomainCapability, UserRole } from "@/types/auth";
 
 export interface SidebarNavItem {
   title: string;
@@ -8,6 +8,7 @@ export interface SidebarNavItem {
   requiredCapability?: DomainCapability;
   /** Visible when the user holds any one of these (used instead of requiredCapability). */
   anyCapability?: DomainCapability[];
+  allowedRoles?: UserRole[];
   /** Live dot next to the title, fed by a global watcher. */
   liveIndicator?: "support";
   description: string;
@@ -18,7 +19,9 @@ export interface SidebarNavItem {
 export function canAccessNavItem(
   item: SidebarNavItem,
   hasPermission: (permission: string) => boolean,
+  role?: UserRole,
 ): boolean {
+  if (item.allowedRoles) return Boolean(role && item.allowedRoles.includes(role));
   if (item.anyCapability) return item.anyCapability.some((capability) => hasPermission(capability));
   return !item.requiredCapability || hasPermission(item.requiredCapability);
 }
@@ -116,7 +119,7 @@ export const SIDEBAR_NAV_SECTIONS: SidebarNavSection[] = [
         title: "Warehouse",
         href: "/warehouse",
         iconName: "warehouse",
-        requiredCapability: "warehouse:grn",
+        allowedRoles: ["SUPER_ADMIN", "ADMIN", "HQ_OPS", "FINANCE", "WAREHOUSE"],
         description: "Central roastery depot logistics, Goods Received Notes (GRN), and transfer orders.",
         category: "Supply",
       },

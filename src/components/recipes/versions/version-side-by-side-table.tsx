@@ -15,6 +15,9 @@ interface VersionSideBySideTableProps {
   v5Margin: number;
   deltaMarginPt: number;
   menuPrice: number;
+  /** Column label for the baseline (live) version, e.g. "V4 Live". Omit when there is none. */
+  baseLabel?: string | null;
+  nextLabel: string;
 }
 
 /**
@@ -33,7 +36,12 @@ export function VersionSideBySideTable({
   v5Margin,
   deltaMarginPt,
   menuPrice,
+  baseLabel,
+  nextLabel,
 }: VersionSideBySideTableProps) {
+  const hasBase = Boolean(baseLabel);
+  const signed = (n: number, fmt: (v: number) => string) =>
+    n === 0 ? "—" : n < 0 ? `−${fmt(Math.abs(n))}` : `+${fmt(n)}`;
   const [showChangesOnly, setShowChangesOnly] = React.useState<boolean>(false);
 
   const displayedItems = showChangesOnly
@@ -81,8 +89,8 @@ export function VersionSideBySideTable({
       {/* 2. Column Headers (Figma Frame 474:230384) */}
       <div className="h-9 px-5 bg-background-subtle border-b border-border flex items-center text-caption-bold text-text-secondary uppercase tracking-wider">
         <div className="flex-1 min-w-0">Ingredient</div>
-        <div className="w-24 shrink-0 text-right">V4 Live</div>
-        <div className="w-24 shrink-0 text-right">V5 Draft</div>
+        <div className="w-24 shrink-0 text-right">{baseLabel ?? "—"}</div>
+        <div className="w-24 shrink-0 text-right">{nextLabel}</div>
         <div className="w-24 shrink-0 text-right">Δ Cost</div>
       </div>
 
@@ -182,13 +190,18 @@ export function VersionSideBySideTable({
           Cost per serve
         </div>
         <div className="w-24 shrink-0 text-right text-price-xs text-text font-display">
-          ₹{v4CostPerServe.toFixed(2)}
+          {hasBase ? `₹${v4CostPerServe.toFixed(2)}` : "—"}
         </div>
         <div className="w-24 shrink-0 text-right text-price-xs text-text font-display font-bold">
           ₹{v5CostPerServe.toFixed(2)}
         </div>
-        <div className="w-24 shrink-0 text-right text-price-xs text-success font-display font-bold">
-          {deltaCostPerServe < 0 ? `−₹${Math.abs(deltaCostPerServe).toFixed(2)}` : `+₹${deltaCostPerServe.toFixed(2)}`}
+        <div
+          className={cn(
+            "w-24 shrink-0 text-right text-price-xs font-display font-bold",
+            deltaCostPerServe > 0 ? "text-warning" : "text-success"
+          )}
+        >
+          {hasBase ? signed(deltaCostPerServe, (v) => `₹${v.toFixed(2)}`) : "—"}
         </div>
       </div>
 
@@ -198,13 +211,18 @@ export function VersionSideBySideTable({
           Gross margin at ₹{menuPrice}
         </div>
         <div className="w-24 shrink-0 text-right text-label-semi text-text">
-          {v4Margin.toFixed(1)}%
+          {hasBase ? `${v4Margin.toFixed(1)}%` : "—"}
         </div>
         <div className="w-24 shrink-0 text-right text-label-semi text-text font-bold">
           {v5Margin.toFixed(1)}%
         </div>
-        <div className="w-24 shrink-0 text-right text-label-semi text-success font-bold">
-          +{deltaMarginPt.toFixed(1)} pt
+        <div
+          className={cn(
+            "w-24 shrink-0 text-right text-label-semi font-bold",
+            deltaMarginPt < 0 ? "text-warning" : "text-success"
+          )}
+        >
+          {hasBase ? signed(deltaMarginPt, (v) => `${v.toFixed(1)} pt`) : "—"}
         </div>
       </div>
     </div>

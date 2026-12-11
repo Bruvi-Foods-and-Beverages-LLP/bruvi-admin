@@ -7,3 +7,12 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Bruvi Design & Integration Guides
+
+For Figma fidelity, `globals.css` radius tokens, empty states, and backend integration rules, read:
+- [GEMINI.md](./GEMINI.md)
+- [CLAUDE.md](./CLAUDE.md)
+- [DESIGN_GUIDE.md](./DESIGN_GUIDE.md)
+- [.agents/rules/figma-design-system.md](./.agents/rules/figma-design-system.md)
+- [.agents/rules/empty-states-and-api.md](./.agents/rules/empty-states-and-api.md)

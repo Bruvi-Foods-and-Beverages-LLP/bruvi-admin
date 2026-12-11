@@ -61,14 +61,18 @@ export function EditDraftHeader({
               <span className="inline-flex items-center rounded-full bg-info-surface px-3 py-1 text-caption-bold text-info">
                 Restored from {state.restoredFromVersion}
               </span>
-            ) : (
+            ) : state.liveVersion > 0 ? (
               <span className="inline-flex items-center rounded-full bg-success-surface px-3 py-1 text-caption-bold text-success">
                 Based on v{state.liveVersion} live
               </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-caption-bold text-text-secondary">
+                Not live yet
+              </span>
             )}
-            <span className="text-caption text-text-muted">
-              Autosaved {state.autosavedAt}
-            </span>
+            {state.autosavedAt === "unsaved" && (
+              <span className="text-caption text-text-muted">Unsaved changes · submit to save</span>
+            )}
           </div>
         </div>
 
@@ -84,7 +88,7 @@ export function EditDraftHeader({
           <Button variant="workspace" size="compact" asChild className="gap-1.5">
             <Link href={`/recipes/${state.recipeId}/versions`}>
               <GitCompare className="h-4 w-4 text-text-secondary" />
-              <span>Compare with v{state.liveVersion}</span>
+              <span>{state.liveVersion > 0 ? `Compare with v${state.liveVersion}` : "Versions"}</span>
             </Link>
           </Button>
           <Button
@@ -112,9 +116,7 @@ export function EditDraftHeader({
               </span>
               <span className="text-caption text-text-secondary">
                 {ingredientChangesCount} {ingredientChangesCount === 1 ? "row differs" : "rows differ"} from v{state.liveVersion} live.
-                {(state.ingredientsBySize["jumbo"]?.length ?? 0) === 0
-                  ? " Jumbo has no quantities yet."
-                  : ""}
+
               </span>
             </div>
           </div>

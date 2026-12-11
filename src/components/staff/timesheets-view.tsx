@@ -84,7 +84,7 @@ export function TimesheetsView() {
   const overtimePeople = data?.rows.filter((r) => r.overtimeHours > 0).length ?? 0;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+    <div className="w-full flex flex-col gap-5 pb-10">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-overline uppercase text-text-muted tnum">STAFF{label ? ` · ${label}` : ""}</p>

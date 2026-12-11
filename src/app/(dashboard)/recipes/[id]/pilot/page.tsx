@@ -1,85 +1,105 @@
 "use client";
 
 import * as React from "react";
+import { RecipePageSkeleton } from "@/components/recipes/recipe-page-skeleton";
 import { useParams } from "next/navigation";
-import { RecipesApi } from "@/lib/api/recipes";
+import { RecipesApi, recipeApiError } from "@/lib/api/recipes";
+import { useRecipeMutation, useRecipeOptionsQuery, useRecipePilot } from "@/lib/recipes/queries";
+import { ApiClientError } from "@/lib/api/client";
 import { PilotResultsView } from "@/components/recipes/pilot/pilot-results-view";
 import { RolloutModal } from "@/components/recipes/pilot/rollout-modal";
-import {
-  createInitialPilotState,
-  type PilotResultsState,
-} from "@/components/recipes/pilot/types";
+import type { PilotResultsState } from "@/components/recipes/pilot/types";
+import { withNotified } from "@/lib/recipes/format";
 
 /**
  * A033.1 Pilot Results & A033.2 Roll Out to All Stores
- * Replicates Figma nodes 813:39515 and 813:40081.
  */
 export default function RecipePilotPage() {
   const params = useParams();
-  const recipeId = (params?.id as string) || "rec_salted_cream_cold_brew";
+  const recipeId = params?.id as string;
 
-  const [state, setState] = React.useState<PilotResultsState>(() =>
-    createInitialPilotState(recipeId)
-  );
+  const pilot = useRecipePilot(recipeId);
+  // After roll-out or roll-back the pilot no longer exists on the server; keep showing the
+  // final summary with its outcome instead of switching to "no pilot".
+  const [ended, setEnded] = React.useState<PilotResultsState | null>(null);
+  const state: PilotResultsState | null = ended ?? (pilot.data ? { ...pilot.data, status: pilot.data.status } : null);
+  const noPilot = !ended && pilot.error instanceof ApiClientError && pilot.error.statusCode === 404;
+  const loadError = !ended && pilot.error && !noPilot ? recipeApiError(pilot.error, "Could not load the pilot.") : null;
+  const [actionError, setActionError] = React.useState<string | null>(null);
   const [isRolloutOpen, setIsRolloutOpen] = React.useState(false);
+  const [rolloutError, setRolloutError] = React.useState<string | null>(null);
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    let mounted = true;
-    RecipesApi.getRecipeById(recipeId)
-      .then((detail) => {
-        if (!mounted || !detail) return;
-        const liveNum = parseInt(detail.version.replace(/\D/g, "") || "4", 10) || 4;
-        setState((prev) => ({
-          ...prev,
-          recipeId: detail.id,
-          recipeName: detail.name,
-          baseVersion: liveNum,
-          pilotVersion: liveNum + 1,
-        }));
-      })
-      .catch(() => {
-        // Keep clean initial pilot state when offline
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [recipeId]);
+  const pilotVersionId = state?.pilotVersionId ?? "";
+  const extend = useRecipeMutation(recipeId, () => RecipesApi.extendPilot(recipeId, pilotVersionId, 7));
+  const rollback = useRecipeMutation(recipeId, () => RecipesApi.rollbackPilot(recipeId, pilotVersionId));
+  const rollout = useRecipeMutation(recipeId, (notifyBaristas: boolean) =>
+    RecipesApi.rolloutVersion(recipeId, pilotVersionId, notifyBaristas)
+  );
+  // A roll-out notifies the baristas of every active store; the publish options already count them.
+  const options = useRecipeOptionsQuery();
+  const baristasCount = options.data
+    ? options.data.outlets.reduce((sum, o) => sum + (o.baristasCount ?? 0), 0)
+    : null;
+  const isBusy = extend.isPending || rollback.isPending || rollout.isPending;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const run = async (action: () => Promise<{ message: string }>, outcome?: PilotResultsState["status"]) => {
+    if (!state) return;
+    setActionError(null);
+    try {
+      const res = await action();
+      if (outcome) setEnded({ ...state, status: outcome });
+      showToast(res.message);
+    } catch (err) {
+      setActionError(recipeApiError(err, "That did not work. Try again."));
+    }
+  };
+
   const handleExtendPilot = () => {
-    setState((prev) => ({
-      ...prev,
-      totalDays: prev.totalDays + 7,
-      endsLabel: "Extended · +7 days",
-    }));
-    showToast("Pilot extended by 7 days");
+    void run(() => extend.mutateAsync(undefined));
   };
 
   const handleRollback = () => {
-    setState((prev) => ({
-      ...prev,
-      status: "rolled_back",
-    }));
-    showToast(`Rolled back pilot stores to v${state.baseVersion}`);
+    if (!state) return;
+    const target = state.baseVersion ? `v${state.baseVersion}` : "no live version";
+    if (!window.confirm(`Stop the v${state.pilotVersion} pilot? Pilot stores go back to ${target}.`)) return;
+    void run(() => rollback.mutateAsync(undefined), "rolled_back");
   };
 
-  const handleConfirmRollout = (notifyBaristas: boolean) => {
-    setIsRolloutOpen(false);
-    setState((prev) => ({
-      ...prev,
-      status: "rolled_out",
-    }));
-    showToast(
-      notifyBaristas
-        ? `v${state.pilotVersion} rolled out to all ${state.totalStoresCount} stores · baristas notified`
-        : `v${state.pilotVersion} rolled out to all ${state.totalStoresCount} stores`
-    );
+  const handleConfirmRollout = async (notifyBaristas: boolean) => {
+    if (!state) return;
+    setRolloutError(null);
+    try {
+      const res = await rollout.mutateAsync(notifyBaristas);
+      setIsRolloutOpen(false);
+      setEnded({ ...state, status: "rolled_out" });
+      showToast(withNotified(res.message, res.notifiedCount));
+    } catch (err) {
+      setRolloutError(recipeApiError(err, "Could not roll out the pilot."));
+    }
   };
+
+  if (!state) {
+    return (
+      <RecipePageSkeleton
+        backHref={`/recipes/${recipeId}`}
+        backLabel="Back to recipe"
+        withStats
+        error={loadError}
+        onRetry={() => void pilot.refetch()}
+        empty={
+          noPilot
+            ? { icon: "store", title: "No version in pilot", description: "Publish an approved version to a few stores to see pilot results here." }
+            : undefined
+        }
+      />
+    );
+  }
 
   return (
     <>
@@ -89,18 +109,33 @@ export default function RecipePilotPage() {
         </div>
       )}
 
+      {actionError && (
+        <div className="w-full mb-4 rounded-[12px] bg-error-surface px-4 py-3 text-body-s text-error" role="alert">
+          {actionError}
+        </div>
+      )}
+
       <PilotResultsView
         state={state}
+        isBusy={isBusy}
         onExtendPilot={handleExtendPilot}
         onRollback={handleRollback}
-        onOpenRolloutModal={() => setIsRolloutOpen(true)}
+        onOpenRolloutModal={() => {
+          setRolloutError(null);
+          setIsRolloutOpen(true);
+        }}
       />
 
       <RolloutModal
         isOpen={isRolloutOpen}
         state={state}
+        isSubmitting={isBusy}
+        errorMessage={rolloutError}
         onClose={() => setIsRolloutOpen(false)}
-        onConfirmRollout={handleConfirmRollout}
+        baristasCount={baristasCount}
+        onConfirmRollout={(notifyBaristas) => {
+          void handleConfirmRollout(notifyBaristas);
+        }}
       />
     </>
   );

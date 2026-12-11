@@ -31,6 +31,18 @@ export function formatINR(
   }).format(amount);
 }
 
+const stockValueFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+
+export function formatCompactStockValue(amount: number): string {
+  if (amount < 1_000) return `₹${stockValueFormat.format(Math.min(amount, 999.99))}`;
+
+  const [unit, suffix] = amount >= 10_000_000 ? [10_000_000, "Cr"]
+    : amount >= 100_000 ? [100_000, "L"] : [1_000, "K"];
+  // Keep the displayed value within its actual unit threshold.
+  const value = Math.trunc(amount / (unit / 100)) / 100;
+  return `₹${stockValueFormat.format(value)}${suffix}`;
+}
+
 /**
  * Format timestamp in IST (Asia/Kolkata)
  */

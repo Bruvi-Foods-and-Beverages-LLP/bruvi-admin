@@ -1,16 +1,25 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useAppStore } from "@/stores/use-app-store";
 import { StoreSwitcher } from "./store-switcher";
 import { Search, Bell, Calendar, ChevronDown, Menu } from "lucide-react";
+import { useAdminInboxSummary } from "@/lib/notifications/admin-inbox";
 
 export function Topbar() {
+  const pathname = usePathname();
   const toggleCommandMenu = useAppStore((s) => s.toggleCommandMenu);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const notifications = useAdminInboxSummary();
+  const needsReview = notifications.data?.needsReview ?? 0;
+  const unread = notifications.data?.general.unreadCount ?? 0;
+
+  if (pathname === "/recipes") return null;
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-[#dce2ea] bg-white px-4 md:px-5">
+    <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-[#dce2ea] bg-white px-4 md:px-8">
       {/* Left: Mobile hamburger & Global Search */}
       <div className="flex flex-1 items-center gap-3">
         <button
@@ -54,14 +63,14 @@ export function Topbar() {
         </button>
 
         {/* Notification Bell */}
-        <button
-          type="button"
+        <Link
+          href={needsReview > 0 ? "/notifications?tab=approvals" : "/notifications"}
           className="relative flex h-9 w-9 items-center justify-center rounded-[12px] border border-[#dce2ea] bg-white text-[#0F2340] shadow-2xs hover:bg-[#f5f7fa] transition-colors cursor-pointer"
-          aria-label="Notifications"
+          aria-label={needsReview || unread ? `Notifications · ${needsReview} awaiting your review · ${unread} unread` : "Notifications"}
         >
           <Bell className="h-4.5 w-4.5" />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#c0352b]" />
-        </button>
+          {(needsReview > 0 || unread > 0) && <span aria-hidden="true" className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-error" />}
+        </Link>
       </div>
     </header>
   );

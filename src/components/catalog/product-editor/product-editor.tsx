@@ -30,9 +30,9 @@ import {
   type FieldKey,
   type ProductFormState,
 } from "@/lib/catalog/product-form";
-import { cn } from "@/lib/utils/cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { TabBar } from "@/components/ui/tab-bar";
 import { ActionStatusModal, useActionStatusModal } from "@/components/feedback";
 import { NAV_TABS } from "@/components/catalog/catalog-page-header";
 import { BasicsSection } from "@/components/catalog/new-product/basics-section";
@@ -51,12 +51,25 @@ interface ProductEditorProps {
   productId?: string;
   /** Create mode only: prefill the form from this product (the Duplicate action). */
   duplicateFromId?: string;
+  /** True when resuming a saved DRAFT product on /catalog/new?draft=... */
+  isDraftResume?: boolean;
+  /** Optional path to return to on save/cancel (e.g. /catalog/[id]/edit review page). */
+  returnTo?: string;
+  /** Hide the top Catalog section tabs even in edit mode. */
+  hideTabs?: boolean;
 }
 
 const formatTime = (d: Date) =>
   d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
 
-export function ProductEditor({ mode, productId, duplicateFromId }: ProductEditorProps) {
+export function ProductEditor({
+  mode,
+  productId,
+  duplicateFromId,
+  isDraftResume = false,
+  returnTo,
+  hideTabs = false,
+}: ProductEditorProps) {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const actionStatus = useActionStatusModal();
@@ -216,7 +229,7 @@ export function ProductEditor({ mode, productId, duplicateFromId }: ProductEdito
 
   const handleCancel = () => {
     clearDraft();
-    router.push("/catalog");
+    router.push(returnTo || "/catalog");
   };
 
   const handleSubmit = async (targetStatus?: ProductStatus) => {
@@ -291,9 +304,19 @@ export function ProductEditor({ mode, productId, duplicateFromId }: ProductEdito
       }
     } else {
       // Edit mode: compute minimal diff payload
+      const isPublishingDraft = currentStatus === "DRAFT" && targetStatus === "ACTIVE";
+      const isSavingDraft = targetStatus === "DRAFT";
       actionStatus.showLoading(
-        "Updating product...",
-        `Saving changes to ${name}...`
+        isPublishingDraft
+          ? "Publishing product..."
+          : isSavingDraft
+            ? "Saving draft..."
+            : "Updating product...",
+        isPublishingDraft
+          ? `Publishing ${name} to ${form.storeIds.length} store${form.storeIds.length === 1 ? "" : "s"}...`
+          : isSavingDraft
+            ? `Saving ${name} as a draft...`
+            : `Saving changes to ${name}...`
       );
 
       try {
@@ -315,13 +338,22 @@ export function ProductEditor({ mode, productId, duplicateFromId }: ProductEdito
           setCurrentStatus(updated.status);
         }
 
+        const backToCatalog = !returnTo || returnTo === "/catalog";
         actionStatus.showSuccess({
-          title: "Changes Saved",
-          description: `${name} has been updated successfully.`,
-          primaryActionLabel: "Back to products",
+          title: isPublishingDraft
+            ? "Product Published"
+            : isSavingDraft
+              ? "Draft Saved"
+              : "Changes Saved",
+          description: isPublishingDraft
+            ? `${name} is now live on the selected stores.`
+            : isSavingDraft
+              ? `${name} was saved as a draft. Finish or publish it any time from Products.`
+              : `${name} has been updated successfully.`,
+          primaryActionLabel: backToCatalog ? "Back to products" : "Back to review",
           onPrimaryAction: () => {
             actionStatus.closeModal();
-            router.push("/catalog");
+            router.push(returnTo || "/catalog");
           },
           secondaryActionLabel: "Keep editing",
           onSecondaryAction: actionStatus.closeModal,
@@ -414,8 +446,8 @@ export function ProductEditor({ mode, productId, duplicateFromId }: ProductEdito
   }
 
   return (
-    <div className="relative flex min-h-full w-full flex-col">
-      <div className="mx-auto w-full max-w-[1136px] pb-12">
+    <div className="relative flex min-h-full w-full flex-col justify-between">
+      <div className="w-full flex-1 pb-8">
         {/* Header */}
         <div className="mb-6 flex flex-col gap-4">
           <div className="flex flex-col gap-1">
@@ -428,42 +460,46 @@ export function ProductEditor({ mode, productId, duplicateFromId }: ProductEdito
                 {mode === "create" ? "New product" : form.name || "Edit product"}
               </span>
             </div>
-            <h1 className="text-display-s text-text">
-              {mode === "create" ? "New product" : "Edit product"}
-            </h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-display-s text-text">
+                {mode === "create" ? "New product" : "Edit product"}
+              </h1>
+              {mode === "edit" && currentStatus === "DRAFT" && (
+                <span className="h-6 px-2.5 rounded-[12px] inline-flex items-center gap-1.5 text-[12px] leading-4 font-bold bg-[#ebeff4] text-[#55647a]">
+                  <span className="h-2 w-2 rounded-full bg-[#55647a]" />
+                  <span>Draft</span>
+                </span>
+              )}
+              {mode === "edit" && currentStatus === "ARCHIVED" && (
+                <span className="h-6 px-2.5 rounded-[12px] inline-flex items-center gap-1.5 text-[12px] leading-4 font-bold bg-[#fee2e2] text-[#b91c1c]">
+                  <span className="h-2 w-2 rounded-full bg-[#b91c1c]" />
+                  <span>Archived</span>
+                </span>
+              )}
+            </div>
             <p className="text-body-s text-text-muted">
-              {mode === "create"
-                ? "Add a menu item, set its price and choose where it is sold."
+              {mode === "create" || currentStatus === "DRAFT"
+                ? "Review product details, pricing, and stores, then publish when ready."
                 : "Update product details, pricing, modifier groups and store availability."}
             </p>
           </div>
 
-          <nav
-            aria-label="Catalog sections"
-            className="no-scrollbar flex w-full items-center gap-6 overflow-x-auto border-b border-border"
-          >
-            {NAV_TABS.map((tab) => (
-              <Link
-                key={tab.label}
-                href={tab.href}
-                aria-current={tab.label === "Products" ? "page" : undefined}
-                className={cn(
-                  "relative shrink-0 pb-2.5 text-label transition-colors",
-                  tab.label === "Products" ? "text-text" : "text-text-muted hover:text-text"
-                )}
-              >
-                {tab.label}
-                {tab.label === "Products" && (
-                  <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-t-full bg-primary" />
-                )}
-              </Link>
-            ))}
-          </nav>
+          {mode === "edit" && !isDraftResume && !hideTabs && (
+            <TabBar
+              ariaLabel="Catalog sections"
+              activeId="Products"
+              items={NAV_TABS.map((tab) => ({
+                id: tab.label,
+                label: tab.label,
+                href: tab.href,
+              }))}
+            />
+          )}
         </div>
 
         {/* Two-column layout: 712 form + 400 preview */}
-        <div className="flex w-full flex-col items-start gap-6 lg:flex-row">
-          <div className="flex w-full shrink-0 flex-col gap-6 lg:w-[712px]">
+        <div className="grid w-full grid-cols-1 items-start gap-6 xl:grid-cols-[1fr_400px]">
+          <div className="flex min-w-0 flex-col gap-6">
             {ready ? (
               <>
                 <BasicsSection form={form} setField={setField} nameError={visibleErrors.name} />
@@ -485,39 +521,37 @@ export function ProductEditor({ mode, productId, duplicateFromId }: ProductEdito
             )}
           </div>
 
-          <aside className="flex w-full min-w-0 flex-col gap-6 lg:sticky lg:top-0 lg:flex-1">
+          <aside className="flex w-full min-w-0 flex-col gap-6 xl:sticky xl:top-0">
             <PreviewCard form={form} category={category} menuLabel={menuLabel} />
             <ReadinessCard items={readiness} />
           </aside>
         </div>
-
-        {/* Bottom Action Bar */}
-        <ActionBar
-          mode={mode}
-          status={currentStatus}
-          attention={attention}
-          dirty={dirty}
-          autosavedAt={autosavedAt}
-          isSubmitting={isSubmitting}
-          publishCount={form.storeIds.length}
-          primaryLabel={mode === "edit" ? "Save changes" : undefined}
-          onCancel={handleCancel}
-          onSaveDraft={
-            mode === "create"
-              ? () => handleSubmit("DRAFT")
-              : currentStatus === "ACTIVE"
-                ? () => handleSubmit("DRAFT")
-                : () => handleSubmit("DRAFT")
-          }
-          onPublish={
-            mode === "create"
-              ? () => handleSubmit("ACTIVE")
-              : () => handleSubmit(currentStatus === "ARCHIVED" ? "DRAFT" : currentStatus)
-          }
-          onArchive={mode === "edit" ? () => setShowArchiveConfirm(true) : undefined}
-          onRestore={mode === "edit" && currentStatus === "ARCHIVED" ? handleRestore : undefined}
-        />
       </div>
+
+      {/* Bottom Action Bar (Figma 474:227529) */}
+      <ActionBar
+        mode={mode}
+        status={currentStatus}
+        attention={attention}
+        dirty={dirty}
+        autosavedAt={autosavedAt}
+        isSubmitting={isSubmitting}
+        publishCount={form.storeIds.length}
+        primaryLabel={
+          mode === "create" || currentStatus === "DRAFT"
+            ? `Publish to ${form.storeIds.length} store${form.storeIds.length === 1 ? "" : "s"}`
+            : "Save changes"
+        }
+        onCancel={handleCancel}
+        onSaveDraft={() => handleSubmit("DRAFT")}
+        onPublish={
+          mode === "create" || currentStatus === "DRAFT"
+            ? () => handleSubmit("ACTIVE")
+            : () => handleSubmit(currentStatus === "ARCHIVED" ? "DRAFT" : currentStatus)
+        }
+        onArchive={mode === "edit" ? () => setShowArchiveConfirm(true) : undefined}
+        onRestore={mode === "edit" && currentStatus === "ARCHIVED" ? handleRestore : undefined}
+      />
 
       {/* Archive Confirmation Dialog */}
       {showArchiveConfirm && (

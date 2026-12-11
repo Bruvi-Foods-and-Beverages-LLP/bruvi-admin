@@ -10,73 +10,141 @@ import {
   FinanceModuleHeader,
   FinanceTabBar,
 } from "@/components/finance/finance-header-and-tabs";
-import { PAYMENT_ATTEMPTS } from "@/lib/finance/mock-finance-data";
-import { PaymentAttemptStatus } from "@/types/finance";
+import { FinanceApi, formatPaiseInr } from "@/lib/api/finance";
+import type {
+  FinancePaymentItem,
+  FinancePaymentsResponse,
+  PaymentAttemptStatus,
+} from "@/types/finance";
 import { cn } from "@/lib/utils/cn";
+
+function todayYmd(): string {
+  const now = new Date();
+  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+function displayStatus(status: PaymentAttemptStatus): string {
+  if (status === "CAPTURED") return "Captured";
+  if (status === "FAILED") return "Failed";
+  if (status === "REFUNDED") return "Refunded";
+  return status;
+}
 
 function PaymentStatusPill({ status }: { status: PaymentAttemptStatus }) {
   return (
     <span
       className={cn(
         "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap",
-        status === "Captured" && "bg-success-surface text-success",
-        status === "Failed" && "bg-error-surface text-error",
-        status === "Refunded" && "bg-info-surface text-info",
+        status === "CAPTURED" && "bg-success-surface text-success",
+        status === "FAILED" && "bg-error-surface text-error",
+        status === "REFUNDED" && "bg-info-surface text-info",
+        !["CAPTURED", "FAILED", "REFUNDED"].includes(status) &&
+          "bg-background-subtle text-text-muted",
       )}
     >
-      {status}
+      {displayStatus(status)}
     </span>
   );
 }
 
+function methodDetailText(row: FinancePaymentItem): string {
+  if (row.status === "FAILED") {
+    return row.failureReason || row.failureCode || "Gateway declined";
+  }
+  if (row.upiRrn) return `Ref ${row.upiRrn}`;
+  if (row.cardLast4) return `${row.cardNetwork ?? "Card"} ···· ${row.cardLast4}`;
+  if (row.provider === "WALLET") return "Internal ledger";
+  return row.provider;
+}
+
 export function FinancePaymentsView() {
+  const [date, setDate] = React.useState<string>(() => todayYmd());
   const [search, setSearch] = React.useState("");
   const [method, setMethod] = React.useState("ALL");
   const [status, setStatus] = React.useState("ALL");
   const [gateway, setGateway] = React.useState("ALL");
+  const [page, setPage] = React.useState(1);
+  const [data, setData] = React.useState<FinancePaymentsResponse | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
-  const filtered = React.useMemo(() => {
-    return PAYMENT_ATTEMPTS.filter((p) => {
-      if (method !== "ALL" && p.methodType !== method) return false;
-      if (status !== "ALL" && p.status !== status) return false;
-      if (gateway !== "ALL" && p.gateway !== gateway) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return (
-          p.paymentId.toLowerCase().includes(q) ||
-          p.orderNumber.toLowerCase().includes(q) ||
-          p.methodDetail.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [gateway, method, search, status]);
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await FinanceApi.getPayments({
+        date,
+        q: search.trim() || undefined,
+        method,
+        status,
+        gateway,
+        page,
+        limit: 25,
+      });
+      setData(res);
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to load payments");
+    } finally {
+      setLoading(false);
+    }
+  }, [date, gateway, method, page, search, status]);
+
+  React.useEffect(() => {
+    const t = setTimeout(() => {
+      void load();
+    }, 180);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  const kpis = data?.kpis;
+  const items = data?.items ?? [];
+  const total = data?.pagination.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / 25));
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+    <div className="w-full flex flex-col gap-6 pb-12">
       <FinanceModuleHeader
-        overline="FINANCE · TODAY, FRI 2 OCT · 1,323 ATTEMPTS"
+        overline={`FINANCE · ${date} · ${(kpis?.totalAttempts ?? 0).toLocaleString("en-IN")} ATTEMPTS`}
         title="Payments"
         actions={
           <>
+            <input
+              type="date"
+              aria-label="Payments date"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setPage(1);
+              }}
+              className="h-9 px-3 rounded-lg border border-border-input bg-white text-[12px] font-bold text-text"
+            />
             <Button
               variant="workspace"
               size="compact"
-              onClick={() => {
-                setNotice("Exported today's payment attempts to CSV");
+              onClick={async () => {
+                await FinanceApi.exportPaymentsCsv({
+                  date,
+                  q: search.trim() || undefined,
+                  method,
+                  status,
+                  gateway,
+                });
+                setNotice("Exported payment attempts to CSV");
                 setTimeout(() => setNotice(null), 2400);
               }}
             >
               Export CSV
             </Button>
-            <Button
-              size="compact"
-              onClick={() =>
-                setNotice("Razorpay Merchant Dashboard link ready")
-              }
-            >
-              Open Razorpay dashboard
+            <Button asChild size="compact">
+              <a
+                href="https://dashboard.razorpay.com"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open Razorpay dashboard
+              </a>
             </Button>
           </>
         }
@@ -90,17 +158,27 @@ export function FinancePaymentsView() {
         </div>
       )}
 
+      {error && (
+        <div className="rounded-xl border border-error/30 bg-error-surface px-4 py-2.5 text-[13px] font-bold text-error flex items-center justify-between">
+          <span>{error}</span>
+          <button type="button" onClick={() => void load()} className="underline">
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* 4-Card KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-5 flex flex-col justify-between gap-2">
           <span className="text-[13px] font-medium text-text-muted">
-            Collected today
+            Collected
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            ₹4,23,200
+            {loading ? "—" : formatPaiseInr(kpis?.collectedPaise ?? 0)}
           </span>
           <span className="text-[12px] text-text-muted">
-            1,284 payments · all methods
+            {(kpis?.capturedCount ?? 0).toLocaleString("en-IN")} payments · all
+            methods
           </span>
         </Card>
 
@@ -109,10 +187,11 @@ export function FinancePaymentsView() {
             Refunded
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            ₹4,600
+            {loading ? "—" : formatPaiseInr(kpis?.refundedPaise ?? 0)}
           </span>
           <span className="text-[12px] text-text-muted tnum">
-            14 refunds · net ₹4,18,600
+            {kpis?.refundsCount ?? 0} refunds · net{" "}
+            {formatPaiseInr(kpis?.netPaise ?? 0)}
           </span>
         </Card>
 
@@ -121,10 +200,11 @@ export function FinancePaymentsView() {
             Gateway fees
           </span>
           <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-            ≈ ₹4,530
+            {loading ? "—" : `≈ ${formatPaiseInr(kpis?.feesPaise ?? 0)}`}
           </span>
           <span className="text-[12px] text-text-muted tnum">
-            Razorpay ₹3,315 · Pine Labs ₹923 · other ₹293
+            Razorpay {formatPaiseInr(kpis?.razorpayFeesPaise ?? 0)} · Wallet{" "}
+            {formatPaiseInr(kpis?.walletFeesPaise ?? 0)}
           </span>
         </Card>
 
@@ -134,25 +214,31 @@ export function FinancePaymentsView() {
               Failed-payment rate
             </span>
             <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-text">
-              2.9%
+              {loading ? "—" : `${kpis?.failedRatePercent ?? 0}%`}
             </span>
-            <span className="text-[12px] font-semibold text-success tnum">
-              39 of 1,323 · ▼ 0.4 pt
+            <span className="text-[12px] font-semibold text-text-muted tnum">
+              {kpis?.failedCount ?? 0} of {kpis?.totalAttempts ?? 0}
             </span>
           </div>
 
-          <div className="flex flex-col gap-1.5 min-w-[115px] text-[11px] tnum">
+          <div className="flex flex-col gap-1.5 min-w-[105px] text-[11px] tnum">
             <div className="flex items-center justify-between gap-2">
               <span className="text-text-muted">UPI</span>
-              <span className="font-bold text-text">3.4%</span>
+              <span className="font-bold text-text">
+                {kpis?.failedByMethod.upiPercent ?? 0}%
+              </span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-text-muted">Card</span>
-              <span className="font-bold text-text">1.8%</span>
+              <span className="font-bold text-text">
+                {kpis?.failedByMethod.cardPercent ?? 0}%
+              </span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-text-muted">Wallet</span>
-              <span className="font-bold text-text">0.2%</span>
+              <span className="font-bold text-text">
+                {kpis?.failedByMethod.walletPercent ?? 0}%
+              </span>
             </div>
           </div>
         </Card>
@@ -170,8 +256,11 @@ export function FinancePaymentsView() {
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Payment ID, order, UPI ref or last 4"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Payment ID, UPI ref or last 4"
               className="h-9 w-full pl-9 pr-3 rounded-lg border border-border-input bg-white text-[13px] text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-focus"
             />
           </div>
@@ -179,37 +268,47 @@ export function FinancePaymentsView() {
           <select
             aria-label="Filter by method"
             value={method}
-            onChange={(e) => setMethod(e.target.value)}
+            onChange={(e) => {
+              setMethod(e.target.value);
+              setPage(1);
+            }}
             className="h-9 px-3 rounded-lg border border-border-input bg-white text-[12px] font-bold text-text cursor-pointer"
           >
             <option value="ALL">Method: All</option>
             <option value="UPI">UPI</option>
-            <option value="Card">Card</option>
-            <option value="Wallet">Wallet</option>
+            <option value="CARD">Card</option>
+            <option value="WALLET">Wallet</option>
           </select>
 
           <select
             aria-label="Filter by status"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
             className="h-9 px-3 rounded-lg border-2 border-primary bg-white text-[12px] font-bold text-text cursor-pointer"
           >
-            <option value="ALL">Status: Captured, Failed, Refunded</option>
-            <option value="Captured">Captured</option>
-            <option value="Failed">Failed</option>
-            <option value="Refunded">Refunded</option>
+            <option value="ALL">Status: All</option>
+            <option value="CAPTURED">Captured</option>
+            <option value="FAILED">Failed</option>
+            <option value="REFUNDED">Refunded</option>
+            <option value="PENDING">Pending</option>
           </select>
 
           <select
             aria-label="Filter by gateway"
             value={gateway}
-            onChange={(e) => setGateway(e.target.value)}
+            onChange={(e) => {
+              setGateway(e.target.value);
+              setPage(1);
+            }}
             className="h-9 px-3 rounded-lg border border-border-input bg-white text-[12px] font-bold text-text cursor-pointer"
           >
             <option value="ALL">Gateway: All</option>
-            <option value="Razorpay">Razorpay</option>
-            <option value="Pine Labs">Pine Labs</option>
-            <option value="BRUVI Wallet">BRUVI Wallet</option>
+            <option value="RAZORPAY">Razorpay</option>
+            <option value="WALLET">BRUVI Wallet</option>
+            <option value="MOCK">Mock</option>
           </select>
 
           <button
@@ -219,6 +318,7 @@ export function FinancePaymentsView() {
               setMethod("ALL");
               setStatus("ALL");
               setGateway("ALL");
+              setPage(1);
             }}
             className="h-9 px-2 text-[12px] font-bold text-primary hover:underline cursor-pointer"
           >
@@ -242,13 +342,16 @@ export function FinancePaymentsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((row) => (
+              {items.map((row) => (
                 <tr
-                  key={row.paymentId}
+                  key={row.id}
                   className="hover:bg-background-subtle/60 transition-colors"
                 >
                   <td className="py-3.5 pl-5 pr-2 text-[12px] text-text-muted tnum whitespace-nowrap">
-                    {row.time}
+                    {new Date(row.createdAt).toLocaleTimeString("en-IN", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
                   </td>
                   <td className="py-3.5 px-2 text-[13px] font-bold text-text tnum whitespace-nowrap">
                     {row.paymentId}
@@ -259,93 +362,52 @@ export function FinancePaymentsView() {
                     </Link>
                   </td>
                   <td className="py-3.5 px-2 text-[13px] font-medium text-text-secondary whitespace-nowrap">
-                    {row.store}
+                    {row.storeName}
                   </td>
                   <td className="py-3.5 px-2">
                     <p className="text-[13px] font-bold text-text">
-                      {row.methodTitle}
+                      {row.method}
                     </p>
                     <p
                       className={cn(
                         "text-[11px]",
-                        row.status === "Failed"
+                        row.status === "FAILED"
                           ? "text-error font-semibold"
                           : "text-text-muted",
                       )}
                     >
-                      {row.methodDetail}
+                      {methodDetailText(row)}
                     </p>
                   </td>
                   <td className="py-3.5 px-2 text-right text-[13px] font-extrabold text-text tnum whitespace-nowrap">
-                    ₹{row.amountInr.toFixed(2)}
+                    {formatPaiseInr(row.amountPaise, 2)}
                   </td>
                   <td className="py-3.5 px-2 text-right text-[12px] text-text-muted tnum whitespace-nowrap">
-                    {row.feeInr === null ? "—" : `₹${row.feeInr.toFixed(2)}`}
+                    {row.feePaise === null
+                      ? "—"
+                      : formatPaiseInr(row.feePaise, 2)}
                   </td>
                   <td className="py-3.5 px-2">
                     <PaymentStatusPill status={row.status} />
                   </td>
                   <td className="py-3.5 pl-2 pr-5 text-[12px] font-medium text-text-secondary whitespace-nowrap">
-                    {row.gateway}
+                    {row.provider}
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 && (
+              {!loading && items.length === 0 && (
                 <TableEmptyRow
                   colSpan={9}
                   title="No payment attempts match these filters"
-                  description="No transactions today match your selected method, status, gateway, or search query."
-                  filterChips={[
-                    ...(method !== "ALL"
-                      ? [
-                          {
-                            id: "method",
-                            label: `Method: ${method}`,
-                            onRemove: () => setMethod("ALL"),
-                          },
-                        ]
-                      : []),
-                    ...(status !== "ALL"
-                      ? [
-                          {
-                            id: "status",
-                            label: `Status: ${status}`,
-                            onRemove: () => setStatus("ALL"),
-                          },
-                        ]
-                      : []),
-                    ...(gateway !== "ALL"
-                      ? [
-                          {
-                            id: "gateway",
-                            label: `Gateway: ${gateway}`,
-                            onRemove: () => setGateway("ALL"),
-                          },
-                        ]
-                      : []),
-                    ...(search.trim()
-                      ? [
-                          {
-                            id: "search",
-                            label: `Search: “${search.trim()}”`,
-                            onRemove: () => setSearch(""),
-                          },
-                        ]
-                      : []),
-                  ]}
+                  description="No transactions match your selected date, method, status, gateway, or search query."
                   actionLabel="Clear all filters"
                   onAction={() => {
                     setSearch("");
                     setMethod("ALL");
                     setStatus("ALL");
                     setGateway("ALL");
+                    setPage(1);
                   }}
-                  secondaryActionLabel={
-                    gateway !== "ALL" ? "Show all gateways" : undefined
-                  }
-                  onSecondaryAction={
-                    gateway !== "ALL" ? () => setGateway("ALL") : undefined
-                  }
                 />
               )}
             </tbody>
@@ -353,12 +415,26 @@ export function FinancePaymentsView() {
         </div>
 
         <div className="px-5 py-3.5 border-t border-border flex items-center justify-between text-[12px] text-text-muted">
-          <span>1–{filtered.length} of 1,323 attempts · newest first</span>
+          <span>
+            {total === 0
+              ? "0 attempts"
+              : `${(page - 1) * 25 + 1}–${Math.min(page * 25, total)} of ${total.toLocaleString("en-IN")} attempts · newest first`}
+          </span>
           <div className="flex items-center gap-3 font-bold">
-            <button type="button" disabled className="text-text-muted/50">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="disabled:text-text-muted/50 text-text hover:text-primary cursor-pointer"
+            >
               ← Prev
             </button>
-            <button type="button" className="text-text hover:text-primary cursor-pointer">
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="disabled:text-text-muted/50 text-text hover:text-primary cursor-pointer"
+            >
               Next →
             </button>
           </div>

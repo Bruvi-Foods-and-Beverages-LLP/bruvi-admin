@@ -192,7 +192,7 @@ function NewStaffWizard() {
   const stepProps: StepProps = { hire, options, stores, context, errors, onChange: draft.update };
 
   return (
-    <div className="mx-auto w-full max-w-[1136px] space-y-6">
+    <div className="w-full space-y-6">
       <OnboardingWizardHeader
         fullName={hire.fullName ?? ""}
         currentStep={step}

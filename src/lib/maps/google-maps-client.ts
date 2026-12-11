@@ -51,7 +51,11 @@ export async function searchPlaces(
     }
 
     const json = await res.json();
-    const predictions = json?.data?.data?.predictions || json?.data?.predictions || [];
+    const predictions =
+      json?.data?.data?.predictions ||
+      json?.data?.predictions ||
+      json?.predictions ||
+      [];
     return Array.isArray(predictions) ? predictions : [];
   } catch (error: unknown) {
     if (error instanceof Error && error.name === "AbortError") {

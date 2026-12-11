@@ -134,6 +134,13 @@ export function CampaignCalendarTimeline() {
       {/* 3. Timeline Tracks Area (Figma 474:241388, height 88px) */}
       <div className="w-full min-h-[88px] relative flex flex-col justify-between py-1">
         {/* Track Rows */}
+        {timelineEvents.length === 0 && (
+          <div className="w-full h-[76px] flex items-center justify-center rounded-[12px] border border-dashed border-[#DCE2EA] bg-[#F5F7FA]/60 px-4">
+            <span className="text-[13px] font-medium text-[#55647A] font-manrope">
+              No data record · No campaigns scheduled in {displayMonth}
+            </span>
+          </div>
+        )}
         {timelineEvents.map((event) => {
           const totalDays = totalDaysInMonth;
           const isRibbon = event.type === "ribbon" || event.startDay !== event.endDay;

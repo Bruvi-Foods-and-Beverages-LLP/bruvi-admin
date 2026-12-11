@@ -30,7 +30,7 @@ export function EditReasonTab({
               onChange={(e) =>
                 onChange((prev) => ({
                   ...prev,
-                  autosavedAt: "just now",
+                  autosavedAt: "unsaved",
                   reasonForChange: e.target.value,
                 }))
               }
@@ -45,7 +45,7 @@ export function EditReasonTab({
               onChange={(e) =>
                 onChange((prev) => ({
                   ...prev,
-                  autosavedAt: "just now",
+                  autosavedAt: "unsaved",
                   trainingNote: e.target.value,
                 }))
               }

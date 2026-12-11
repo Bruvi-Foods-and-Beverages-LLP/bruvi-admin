@@ -1,5 +1,6 @@
 "use client";
 
+import { CardEmpty } from "@/components/ui/card-states";
 import * as React from "react";
 import Link from "next/link";
 import { Clock, GitCompare, Info, Pencil, RotateCcw } from "lucide-react";
@@ -24,17 +25,20 @@ export function VersionHistoryView({
   onRestoreClick,
 }: VersionHistoryViewProps) {
   const draftVersion = versions.find((v) => v.status === "draft");
-  const sortedForChart = [...versions].sort(
-    (a, b) => a.versionNumber - b.versionNumber
-  );
-  const maxCost = Math.max(...sortedForChart.map((v) => v.largeCostInr), 1);
-  const launchCost = sortedForChart[0]?.largeCostInr ?? 58.8;
-  const latestCost =
-    sortedForChart[sortedForChart.length - 1]?.largeCostInr ?? 52.9;
-  const savings = (launchCost - latestCost).toFixed(2);
+  const sortedForChart = [...versions]
+    .filter((v) => v.costInr !== null)
+    .sort((a, b) => a.versionNumber - b.versionNumber);
+  const maxCost = Math.max(...sortedForChart.map((v) => v.costInr ?? 0), 1);
+  const first = sortedForChart[0];
+  const latest = sortedForChart[sortedForChart.length - 1];
+  const costDelta = first && latest ? (first.costInr ?? 0) - (latest.costInr ?? 0) : 0;
+  const oldest = [...versions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  const sinceLabel = oldest
+    ? new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(new Date(oldest.createdAt))
+    : "";
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-14 select-none">
+    <div className="w-full flex flex-col gap-6 pb-14 select-none">
       {/* Header */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1 min-w-0">
@@ -59,7 +63,8 @@ export function VersionHistoryView({
           <div className="flex flex-wrap items-baseline gap-3">
             <h1 className="text-display-s text-text">Version history</h1>
             <span className="text-caption text-text-muted tnum">
-              {versions.length} versions since Nov 2025
+              {versions.length} version{versions.length === 1 ? "" : "s"}
+              {sinceLabel ? ` since ${sinceLabel}` : ""}
             </span>
           </div>
         </div>
@@ -68,14 +73,14 @@ export function VersionHistoryView({
           <Button variant="workspace" size="compact" asChild className="gap-1.5">
             <Link href={`/recipes/${recipeId}/versions`}>
               <GitCompare className="h-4 w-4 text-text-secondary" />
-              <span>Compare two versions</span>
+              <span>Compare draft with live</span>
             </Link>
           </Button>
           {draftVersion && (
             <Button variant="default" size="compact" asChild className="gap-1.5">
               <Link href={`/recipes/${recipeId}/edit`}>
                 <Pencil className="h-3.5 w-3.5" />
-                <span>Open {draftVersion.label} draft</span>
+                <span>Edit {draftVersion.label} draft</span>
               </Link>
             </Button>
           )}
@@ -99,6 +104,7 @@ export function VersionHistoryView({
                   className={cn(
                     "h-9 w-9 rounded-[10px] flex items-center justify-center text-label shrink-0 tnum",
                     ver.status === "draft" && "bg-warning-surface text-warning",
+                    ver.status === "pilot" && "bg-info-surface text-info",
                     ver.status === "live" && "bg-success text-white",
                     ver.status === "retired" && "bg-background-subtle text-text"
                   )}
@@ -112,6 +118,7 @@ export function VersionHistoryView({
                       className={cn(
                         "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption-bold",
                         ver.status === "draft" && "bg-warning-surface text-warning",
+                        ver.status === "pilot" && "bg-info-surface text-info",
                         ver.status === "live" && "bg-success-surface text-success",
                         ver.status === "retired" &&
                           "bg-background-subtle text-text-secondary border border-border"
@@ -127,10 +134,16 @@ export function VersionHistoryView({
                   <p className="text-label text-text">{ver.summary}</p>
 
                   <div className="flex items-center gap-3 text-caption text-text-muted tnum">
-                    <span className="text-price-xs text-text">
-                      Large ₹{ver.largeCostInr.toFixed(2)}
-                    </span>
-                    <span>margin {ver.marginPercent.toFixed(1)}%</span>
+                    {ver.costInr !== null ? (
+                      <>
+                        <span className="text-price-xs text-text">
+                          {ver.sizeLabel ?? "Cost"} ₹{ver.costInr.toFixed(2)}
+                        </span>
+                        {ver.marginPercent !== null && <span>margin {ver.marginPercent.toFixed(1)}%</span>}
+                      </>
+                    ) : (
+                      <span>No sizes costed</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -138,10 +151,10 @@ export function VersionHistoryView({
               <div className="flex items-center gap-4 shrink-0 sm:pl-2">
                 {ver.status === "draft" ? (
                   <Link
-                    href={`/recipes/${recipeId}/edit`}
+                    href={`/recipes/${recipeId}/versions?version=${ver.id}`}
                     className="text-label text-text hover:text-primary transition-colors"
                   >
-                    Open draft
+                    Review draft
                   </Link>
                 ) : (
                   <Link
@@ -171,28 +184,29 @@ export function VersionHistoryView({
         <div className="flex flex-col gap-6">
           <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-5">
             <div>
-              <h2 className="text-title text-text">Cost per Large</h2>
+              <h2 className="text-title text-text">Cost per serve</h2>
               <p className="text-caption text-text-muted mt-0.5">
-                Each version at today&apos;s supplier prices
+                Default size of each version, as costed when it was saved
               </p>
             </div>
 
             <div className="h-40 flex items-end justify-between gap-3 pt-4">
               {sortedForChart.map((v) => {
-                const heightPct = Math.max(28, Math.round((v.largeCostInr / maxCost) * 100));
+                const heightPct = Math.max(28, Math.round(((v.costInr ?? 0) / maxCost) * 100));
                 return (
                   <div
                     key={v.id}
                     className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end"
                   >
                     <span className="text-caption-bold text-text tnum">
-                      ₹{v.largeCostInr.toFixed(2)}
+                      ₹{(v.costInr ?? 0).toFixed(2)}
                     </span>
                     <div
                       className={cn(
                         "w-full rounded-t-[8px] transition-all",
                         v.status === "live" && "bg-primary",
                         v.status === "draft" && "bg-accent",
+                        v.status === "pilot" && "bg-info",
                         v.status === "retired" && "bg-border-input/70"
                       )}
                       style={{ height: `${heightPct}%` }}
@@ -205,9 +219,17 @@ export function VersionHistoryView({
               })}
             </div>
 
-            <p className="text-caption text-text-muted tnum">
-              ₹{savings} cheaper than launch; margin 79.0% → 81.1% if v5 goes live
-            </p>
+            {sortedForChart.length > 1 && first && latest ? (
+              <p className="text-caption text-text-muted tnum">
+                {latest.label} is ₹{Math.abs(costDelta).toFixed(2)} {costDelta >= 0 ? "cheaper" : "dearer"} than{" "}
+                {first.label}
+                {first.marginPercent !== null && latest.marginPercent !== null
+                  ? `; margin ${first.marginPercent.toFixed(1)}% → ${latest.marginPercent.toFixed(1)}%`
+                  : ""}
+              </p>
+            ) : sortedForChart.length === 0 ? (
+              <CardEmpty compact icon="chart" title="No costed versions yet" description="Each version's cost per serve appears here once it has sizes." />
+            ) : null}
           </section>
 
           <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
@@ -242,7 +264,7 @@ export function VersionHistoryView({
                 <Clock className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                 <div className="flex flex-col">
                   <span className="text-label text-text">
-                    Every version keeps its ingredients, method and sales
+                    Every version keeps its ingredients, method and sign-offs
                   </span>
                   <span className="text-caption text-text-muted">
                     For audits and to see why it changed

@@ -44,7 +44,7 @@ export function SettingsShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-14 select-none">
+    <div className="w-full flex flex-col gap-6 pb-14 select-none">
       {/* Header (Figma 1136x58) */}
       <header className="w-full min-h-[58px] flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
         <div className="flex flex-col gap-1 min-w-0">

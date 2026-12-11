@@ -1,5 +1,5 @@
-import { PrepListView } from "@/components/recipes/prep/prep-list-view";
+import { redirect } from "next/navigation";
 
 export default function PrepRecipesPage() {
-  return <PrepListView />;
+  redirect("/recipes");
 }

@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Info } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
   clearModifierSaveError,
@@ -17,19 +16,12 @@ import { CatalogPageHeader } from "@/components/catalog/catalog-page-header";
 import { RbacGuard } from "@/components/auth/rbac-guard";
 import { useAuthStore } from "@/stores/use-auth-store";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ModifierOptionsCard } from "@/components/catalog/modifiers/modifier-options-card";
-import { ModifierSelectionRulesCard } from "@/components/catalog/modifiers/modifier-selection-rules-card";
-import {
-  ModifierLinkedProductsCard,
-  ModifierLivePreviewCard,
-  ModifierStoreStockCard,
-} from "@/components/catalog/modifiers/modifier-side-cards";
-import { MODIFIER_TYPE_LABEL, STOCK_NOTE, detailSummary } from "@/lib/catalog/modifier-groups";
+import { ModifierEditorFields } from "@/components/catalog/modifiers/modifier-editor-fields";
+import { MODIFIER_TYPE_LABEL, detailSummary } from "@/lib/catalog/modifier-groups";
 import {
   draftFromGroup,
   planIsEmpty,
   planSave,
-  previewGroup,
   validateDraft,
 } from "@/lib/catalog/modifier-editor";
 import type { ModifierGroupDetail } from "@/types/catalog";
@@ -103,7 +95,7 @@ function Editor({ group }: { group: ModifierGroupDetail }) {
   const error = saveError ?? actionError;
 
   return (
-    <div className="@container mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-12">
+    <div className="w-full @container flex flex-col gap-6 pb-12">
       <CatalogPageHeader
         activeNavTab="Customisation"
         breadcrumb={`Catalog / Modifiers / ${group.name}`}
@@ -174,27 +166,8 @@ function Editor({ group }: { group: ModifierGroupDetail }) {
         </p>
       )}
 
-      <div className="flex flex-col gap-6 @5xl:flex-row @5xl:items-start">
-        <div className="flex w-full min-w-0 flex-col gap-5 @5xl:flex-1">
-          <ModifierOptionsCard
-            draft={draft}
-            original={group}
-            nestable={nestable}
-            canEdit={canEdit}
-            onChange={setDraft}
-          />
-          <ModifierSelectionRulesCard draft={draft} canEdit={canEdit} onChange={setDraft} />
-          <p className="flex items-start gap-2 px-1 text-[12px] leading-4 font-medium text-text-secondary">
-            <Info className="size-4 shrink-0" aria-hidden />
-            {STOCK_NOTE[group.groupType]}
-          </p>
-        </div>
-        <div className="flex w-full flex-col gap-5 @5xl:w-[400px] @5xl:shrink-0">
-          <ModifierLivePreviewCard group={previewGroup(group.id, draft)} />
-          <ModifierLinkedProductsCard group={group} />
-          <ModifierStoreStockCard group={group} canEdit={canEditStock} />
-        </div>
-      </div>
+      <ModifierEditorFields group={group} draft={draft} nestable={nestable}
+        canEdit={canEdit} canEditStock={canEditStock} onChange={setDraft} />
     </div>
   );
 }
@@ -215,7 +188,7 @@ export default function ModifierGroupDetailPage({ params }: PageProps) {
 
   if (!group) {
     return (
-      <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-12">
+      <div className="w-full flex flex-col gap-6 pb-12">
         <CatalogPageHeader
           activeNavTab="Customisation"
           breadcrumb="Catalog / Modifiers"

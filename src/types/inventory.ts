@@ -1,5 +1,6 @@
 export type InventorySectionTab =
   | "overview"
+  | "ingredients"
   | "store-stock"
   | "counts"
   | "waste"

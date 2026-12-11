@@ -22,6 +22,9 @@ export function RecipeSizeTabs({
 }: RecipeSizeTabsProps) {
   return (
     <div className="w-full border-b border-border flex items-end gap-6 h-9 select-none">
+      {sizes.length === 0 && (
+        <span className="h-9 px-1 inline-flex items-center text-label text-text-muted font-medium">No sizes yet</span>
+      )}
       {sizes.map((s) => {
         const isActive = s.code === activeSizeCode;
 

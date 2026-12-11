@@ -2,6 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ProductCustomizationsView } from "@/components/catalog/detail/product-customizations-view";
+import { ProductAvailabilityTab, ProductPerformanceTab, ProductRecipeTab } from "@/components/catalog/detail/product-detail-tabs";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
   fetchProductById,
@@ -31,11 +34,21 @@ export default function ProductDetailPage({ params }: PageProps) {
   const productId = unwrappedParams.id;
 
   const dispatch = useAppDispatch();
-  const { selectedProduct, isLoading, error } = useAppSelector(
+  const { selectedProduct, isLoading } = useAppSelector(
     (state) => state.catalog
   );
 
-  const [activeTab, setActiveTab] = React.useState("overview");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab") ?? "";
+  const activeTab = ["customisation", "recipe", "availability", "performance"].includes(tabParam)
+    ? tabParam : "overview";
+  const setActiveTab = (tab: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "overview") next.delete("tab");
+    else next.set("tab", tab);
+    router.replace(next.size ? `?${next}` : `/catalog/${productId}`, { scroll: false });
+  };
   const [hasFetched, setHasFetched] = React.useState(false);
 
   React.useEffect(() => {
@@ -64,7 +77,7 @@ export default function ProductDetailPage({ params }: PageProps) {
   // Loading skeleton while resolving product data
   if (!hasFetched || (isLoading && !selectedProduct)) {
     return (
-      <div className="w-full max-w-[1136px] mx-auto pb-12">
+      <div className="w-full pb-12">
         <ProductDetailSkeleton />
       </div>
     );
@@ -73,7 +86,7 @@ export default function ProductDetailPage({ params }: PageProps) {
   // Empty state if product not found or failed to load
   if (!selectedProduct || selectedProduct.id !== productId) {
     return (
-      <div className="w-full max-w-[1136px] mx-auto pb-12">
+      <div className="w-full pb-12">
         {/* Simple back navigation */}
         <div className="mb-6">
           <Link
@@ -110,7 +123,7 @@ export default function ProductDetailPage({ params }: PageProps) {
 
   // Resolved Product Page
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12 animate-in fade-in duration-150">
+    <div className="w-full flex flex-col gap-6 pb-12 animate-in fade-in duration-150">
       {/* 1. Header with Breadcrumbs, SKU, Tags, Duplicate & Edit Buttons, and Tab Bar (Figma 225:90880) */}
       <ProductDetailHeader
         product={selectedProduct}
@@ -144,38 +157,12 @@ export default function ProductDetailPage({ params }: PageProps) {
         </div>
       )}
 
-      {/* Secondary Tab: Customisation */}
       {activeTab === "customisation" && (
-        <div className="w-full">
-          <ProductCustomisationCard product={selectedProduct} />
-        </div>
+        <ProductCustomizationsView key={productId} productId={productId} productName={selectedProduct.name} />
       )}
-
-      {/* Secondary Tab: Availability */}
-      {activeTab === "availability" && (
-        <div className="w-full max-w-[600px]">
-          <ProductAvailabilityCard product={selectedProduct} />
-        </div>
-      )}
-
-      {/* Secondary Tab: Performance */}
-      {activeTab === "performance" && (
-        <div className="w-full max-w-[600px]">
-          <ProductPerformanceCard product={selectedProduct} />
-        </div>
-      )}
-
-      {/* Secondary Tab: Recipe */}
-      {activeTab === "recipe" && (
-        <div className="w-full rounded-[16px] border border-[#DCE2EA] bg-white p-6 shadow-2xs">
-          <h3 className="font-sans font-extrabold text-[18px] leading-[26px] text-[#0F2340]">
-            Standard Bar Recipe
-          </h3>
-          <p className="text-[14px] leading-5 text-[#55647A] mt-2">
-            Preparation procedure and ingredient ratio guidelines configured for the {selectedProduct.prepStation} station.
-          </p>
-        </div>
-      )}
+      {activeTab === "availability" && <ProductAvailabilityTab product={selectedProduct} />}
+      {activeTab === "performance" && <ProductPerformanceTab key={productId} product={selectedProduct} />}
+      {activeTab === "recipe" && <ProductRecipeTab key={productId} product={selectedProduct} />}
     </div>
   );
 }

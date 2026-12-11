@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   description: "Network-wide waste log and costed waste entry.",
 };
 
-export default function WasteEntryPage() {
-  return <WasteEntryView />;
+export default async function WasteEntryPage({ searchParams }: { searchParams: Promise<{ store?: string }> }) {
+  const {store} = await searchParams;
+  return <WasteEntryView initialStoreId={store} />;
 }

@@ -8,6 +8,10 @@ import { ArrowLeft, Check, Download } from "lucide-react";
 interface CampaignDetailHeaderProps {
   campaignName: string;
   campaignCode: string;
+  breadcrumbTail?: string;
+  statusBadge?: string;
+  primaryLabel?: string;
+  saving?: boolean;
   onSaveDraft?: () => void;
   onContinue?: () => void;
 }
@@ -22,6 +26,10 @@ interface CampaignDetailHeaderProps {
 export function CampaignDetailHeader({
   campaignName,
   campaignCode,
+  breadcrumbTail,
+  statusBadge,
+  primaryLabel = "Continue to Offer",
+  saving = false,
   onSaveDraft,
   onContinue,
 }: CampaignDetailHeaderProps) {
@@ -50,7 +58,7 @@ export function CampaignDetailHeader({
               Campaigns
             </Link>
             <span>/</span>
-            <span className="text-[#0f2340] font-medium">{campaignName || "New"}</span>
+            <span className="text-[#0f2340] font-medium">{breadcrumbTail || campaignName || "New"}</span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -62,6 +70,11 @@ export function CampaignDetailHeader({
                 {campaignCode}
               </span>
             )}
+            {statusBadge && (
+              <span className="h-6 px-2.5 rounded-[12px] bg-[#f5f7fa] border border-[#dce2ea] text-[12px] font-bold text-[#3f4b5e] font-manrope flex items-center">
+                {statusBadge}
+              </span>
+            )}
           </div>
         </div>
 
@@ -71,18 +84,20 @@ export function CampaignDetailHeader({
           <button
             type="button"
             onClick={onSaveDraft}
-            className="h-9 px-4 rounded-[12px] border border-[#bcc6d3] bg-white text-[14px] leading-[20px] font-bold text-[#0f2340] hover:bg-gray-50 flex items-center justify-center transition-colors shadow-2xs cursor-pointer font-manrope"
+            disabled={saving}
+            className="h-9 px-4 rounded-[12px] border border-[#bcc6d3] bg-white text-[14px] leading-[20px] font-bold text-[#0f2340] hover:bg-gray-50 flex items-center justify-center transition-colors shadow-2xs cursor-pointer font-manrope disabled:opacity-50"
           >
-            Save draft
+            {saving ? "Saving..." : "Save draft"}
           </button>
 
-          {/* Continue to Offer */}
+          {/* Continue */}
           <button
             type="button"
             onClick={onContinue}
-            className="h-9 px-4 rounded-[12px] bg-[#1c3a66] hover:bg-[#0f2340] text-white text-[14px] leading-[20px] font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer font-manrope"
+            disabled={saving}
+            className="h-9 px-4 rounded-[12px] bg-[#1c3a66] hover:bg-[#0f2340] text-white text-[14px] leading-[20px] font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer font-manrope disabled:opacity-50"
           >
-            <span>Continue to Offer</span>
+            <span>{primaryLabel}</span>
           </button>
         </div>
       </div>

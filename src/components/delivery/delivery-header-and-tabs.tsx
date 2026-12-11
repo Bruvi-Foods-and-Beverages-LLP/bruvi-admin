@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
+import { clockIst, useDeliveryTabs } from "@/lib/delivery/fleet-api";
 import type { DeliverySectionTab } from "@/types/delivery";
 
 interface DeliveryModuleHeaderProps {
@@ -71,17 +72,25 @@ const DELIVERY_TABS: Array<{
   id: DeliverySectionTab;
   label: string;
   href: string;
+  count?: "live" | "riders" | "openIncidents";
 }> = [
   { id: "overview", label: "Overview", href: "/delivery" },
-  { id: "live", label: "Live dispatch · 7", href: "/delivery/live" },
-  { id: "riders", label: "Riders · 34", href: "/delivery/riders" },
+  { id: "live", label: "Live dispatch", href: "/delivery/live", count: "live" },
+  { id: "riders", label: "Riders", href: "/delivery/riders", count: "riders" },
   { id: "zones", label: "Zones", href: "/delivery/zones" },
   { id: "payouts", label: "Payouts", href: "/delivery/payouts" },
-  { id: "incidents", label: "Incidents · 2", href: "/delivery/incidents" },
+  { id: "incidents", label: "Incidents", href: "/delivery/incidents", count: "openIncidents" },
   { id: "analytics", label: "Analytics", href: "/delivery/analytics" },
 ];
 
+/** "BRUVI DELIVERY · OWN FLEET · LIVE 9:41 AM" from the time the data was read. */
+export function liveOverline(generatedAt?: string | null): string {
+  const t = generatedAt ? clockIst(generatedAt).toUpperCase() : null;
+  return `BRUVI DELIVERY · OWN FLEET${t ? ` · LIVE ${t}` : ""}`;
+}
+
 export function DeliveryTabBar({ active }: { active: DeliverySectionTab }) {
+  const counts = useDeliveryTabs().data;
   return (
     <nav
       aria-label="Delivery sections"
@@ -100,7 +109,7 @@ export function DeliveryTabBar({ active }: { active: DeliverySectionTab }) {
                 : "border-transparent text-text-muted hover:border-border-input hover:text-text",
             )}
           >
-            {tab.label}
+            {tab.count && counts ? `${tab.label} · ${counts[tab.count]}` : tab.label}
           </Link>
         );
       })}

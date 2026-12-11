@@ -1,0 +1,8 @@
+# Figma Design System Rules (`bruvi_admin`)
+
+1. **Always inspect the Figma node first** using `figma-developer-mcp` (`get_figma_data`) for `borderRadius`, `padding`, `gap`, `fontFamily`, `fontSize`, `fontWeight`, and `fills`.
+2. **Never use `rounded-xl` for `12px` corners:** In `src/app/globals.css`, `--radius-xl` is `24px`. Use explicit `rounded-[12px]` for inputs/selects/status pills, `rounded-[16px] shadow-none` for `<Card>`s, `rounded-[18px]` for filter chips, and `rounded-[4px]` for heatmap pills.
+3. **Never let native `<select>` chevrons hug the border:** Always add `appearance-none pr-9` and `<BruviIcon name="chevron-down" size={16} className="pointer-events-none absolute right-3 text-text-secondary" />`.
+4. **Full-bleed table headers:** Place `<table ...>` directly inside `<Card className="rounded-[16px] shadow-none overflow-hidden">` without an outer `p-5`. Style `<thead>` rows with `h-9 bg-background-subtle border-y border-border` and `pl-5` / `pr-5` on outer cells.
+5. **Single-line dynamic column headers:** Constrain dynamic ingredient/item `<th>` headers with `max-w-[84px] truncate whitespace-nowrap` and `title={name}`.
+6. **Never combine unlayered `globals.css` typography tokens with Tailwind `font-*` weight overrides:** In `src/app/globals.css`, `.text-body-s` (`font-weight: 400`), `.text-body` (`400`), `.text-caption` (`500`), and `.text-title` (`700`) are unlayered classes, so they override Tailwind `@layer utilities` (`font-bold`, `font-semibold`, `font-extrabold`). Always use `.text-label` for `body-s/Manrope Bold` (`14px/20px`, `700`), `.text-label-semi` for `600`, `.text-caption-bold` for `12px/16px` `700`, and explicit `font-sans text-[18px] leading-[26px] font-extrabold` for `title/Manrope ExtraBold` (`800`).

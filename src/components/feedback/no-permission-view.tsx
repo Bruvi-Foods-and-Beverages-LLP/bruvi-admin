@@ -47,7 +47,7 @@ export function NoPermissionView({
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+    <div className="w-full flex flex-col gap-6 pb-12">
       {showPageHeader && (
         <div className="flex flex-col gap-1">
           <span className="text-overline font-serif uppercase tracking-[1.54px] text-text-muted">

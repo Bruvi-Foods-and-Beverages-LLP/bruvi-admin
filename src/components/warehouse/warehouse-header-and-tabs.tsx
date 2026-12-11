@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { WarehouseSectionTab } from "@/types/warehouse";
+import { warehouseHref } from "@/lib/warehouse/use-warehouse";
 
 interface WarehouseModuleHeaderProps {
   overline?: string;
@@ -53,13 +54,23 @@ const WAREHOUSE_TABS: Array<{
   { id: "overview", label: "Overview", href: "/warehouse" },
   { id: "stock", label: "Stock", href: "/warehouse/stock" },
   { id: "receiving", label: "Receiving", href: "/warehouse/receiving" },
-  { id: "purchase-orders", label: "Purchase orders", href: "/warehouse/purchase-orders" },
-  { id: "suppliers", label: "Suppliers", href: "/warehouse/suppliers/SUP-004" },
+  {
+    id: "purchase-orders",
+    label: "Purchase orders",
+    href: "/warehouse/purchase-orders",
+  },
+  { id: "suppliers", label: "Suppliers", href: "/warehouse/suppliers" },
   { id: "transfers", label: "Transfers", href: "/warehouse/transfers" },
-  { id: "batches", label: "Batches", href: "/warehouse/batches/OAT-2609-17" },
+  { id: "batches", label: "Batches", href: "/warehouse/batches" },
 ];
 
-export function WarehouseTabBar({ active }: { active: WarehouseSectionTab }) {
+export function WarehouseTabBar({
+  active,
+  locationId,
+}: {
+  active: WarehouseSectionTab;
+  locationId?: string;
+}) {
   return (
     <nav
       aria-label="Warehouse sections"
@@ -67,16 +78,18 @@ export function WarehouseTabBar({ active }: { active: WarehouseSectionTab }) {
     >
       {WAREHOUSE_TABS.map((tab) => {
         const isActive = active === tab.id;
+        const className = cn(
+          "h-9 flex items-center justify-center pb-2 text-label whitespace-nowrap transition-all border-b-2 -mb-px font-sans",
+          isActive
+            ? "border-primary text-text font-bold"
+            : "border-transparent text-text-muted font-semibold hover:text-text hover:border-border-input",
+        );
         return (
           <Link
             key={tab.id}
-            href={tab.href}
-            className={cn(
-              "h-9 flex items-center justify-center pb-2 text-label whitespace-nowrap transition-all border-b-2 -mb-px font-sans",
-              isActive
-                ? "border-primary text-text font-bold"
-                : "border-transparent text-text-muted font-semibold hover:text-text hover:border-border-input",
-            )}
+            href={warehouseHref(tab.href, locationId)}
+            className={className}
+            aria-current={isActive ? "page" : undefined}
           >
             {tab.label}
           </Link>

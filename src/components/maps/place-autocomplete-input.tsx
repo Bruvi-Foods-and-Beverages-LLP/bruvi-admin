@@ -4,6 +4,7 @@ import * as React from "react";
 import { Search, Loader2, X, AlertCircle } from "lucide-react";
 import { LocationPinIcon } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
+import { formControlClass } from "@/components/ui/form-field";
 import { AutocompletePrediction, ParsedAddress } from "@/types/maps";
 import {
   searchPlaces,
@@ -54,17 +55,17 @@ export function PlaceAutocompleteInput({
   const debounceTimerRef = React.useRef<NodeJS.Timeout | null>(null);
   const lastUserTypedValueRef = React.useRef<string>("");
 
-  // Sync controlled value
+  // Sync controlled value when changed externally (not when echoing user typing)
   if (controlledValue !== undefined && controlledValue !== prevControlled) {
     setPrevControlled(controlledValue);
     setInternalValue(controlledValue);
-    setPredictions([]);
-    setIsOpen(false);
   }
 
   React.useEffect(() => {
-    if (controlledValue !== undefined) {
+    if (controlledValue !== undefined && controlledValue !== lastUserTypedValueRef.current) {
       lastUserTypedValueRef.current = "";
+      setPredictions([]);
+      setIsOpen(false);
     }
   }, [controlledValue]);
 
@@ -250,11 +251,8 @@ export function PlaceAutocompleteInput({
           aria-controls={`${id || "places"}-listbox`}
           aria-haspopup="listbox"
           className={cn(
-            "w-full h-10 pl-10 pr-9 rounded-[12px] bg-white text-body-s text-[#0F2340] placeholder:text-[#7F8CA0] transition-all outline-none",
-            error
-              ? "border-2 border-[#C0352B] shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-              : "border border-[#bcc6d3] focus:border-2 focus:border-[#1C3A66]",
-            disabled && "bg-gray-100 text-[#7F8CA0] cursor-not-allowed",
+            formControlClass(!!error),
+            "pl-10 pr-9",
             className
           )}
         />

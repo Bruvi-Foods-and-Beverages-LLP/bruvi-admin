@@ -111,6 +111,9 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
   }
 
   const pendingUpdateCount = data.devices.filter((d) => d.updateAvailable).length;
+  const hasDevices = data.totalCount > 0;
+  const isNetworkActive =
+    hasDevices && data.network.primaryStatus.toLowerCase() === "active";
   const selectedDevice =
     data.devices.find((d) => d.id === selectedDeviceId) ?? null;
 
@@ -183,13 +186,32 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
         </div>
 
         {/* Network Card */}
-        <div className="lg:col-span-6 rounded-[16px] border border-border bg-surface p-5 flex flex-col justify-between gap-4">
-          <h3 className="text-heading-s text-text">Network</h3>
+        <div
+          className={cn(
+            "lg:col-span-6 rounded-[16px] border border-border bg-surface p-5 flex flex-col justify-between gap-4",
+            !hasDevices && "opacity-75"
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-heading-s text-text">Network</h3>
+            {!hasDevices && (
+              <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-background-subtle text-text-muted text-caption-bold">
+                Inactive
+              </span>
+            )}
+          </div>
 
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="h-9 w-9 rounded-[10px] bg-success-surface flex items-center justify-center text-success">
+                <div
+                  className={cn(
+                    "h-9 w-9 rounded-[10px] flex items-center justify-center",
+                    isNetworkActive
+                      ? "bg-success-surface text-success"
+                      : "bg-background-subtle border border-border text-text-muted"
+                  )}
+                >
                   <Wifi className="h-4 w-4" />
                 </div>
                 <div>
@@ -197,12 +219,17 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
                     {data.network.primaryName}
                   </div>
                   <div className="text-caption text-text-muted">
-                    {data.network.primaryMeta}
+                    {hasDevices ? data.network.primaryMeta : "No paired devices reporting"}
                   </div>
                 </div>
               </div>
-              <span className="text-caption-bold text-success">
-                {data.network.primaryStatus}
+              <span
+                className={cn(
+                  "text-caption-bold",
+                  isNetworkActive ? "text-success" : "text-text-muted"
+                )}
+              >
+                {hasDevices ? data.network.primaryStatus : "Inactive"}
               </span>
             </div>
 
@@ -216,32 +243,42 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
                     {data.network.backupName}
                   </div>
                   <div className="text-caption text-text-muted">
-                    {data.network.backupMeta}
+                    {hasDevices ? data.network.backupMeta : "Waiting for device pairing"}
                   </div>
                 </div>
               </div>
               <span className="text-caption-bold text-text-muted">
-                {data.network.backupStatus}
+                {hasDevices ? data.network.backupStatus : "Inactive"}
               </span>
             </div>
           </div>
 
           <div className="border-t border-border pt-3 flex flex-wrap items-center gap-4 text-caption text-text-muted">
-            <span>Router uptime {data.network.routerUptime}</span>
-            <span>Latency to HQ {data.network.latencyToHq}</span>
-            <span>Offline mode: {data.network.offlineModeNote}</span>
+            <span>Router uptime {hasDevices ? data.network.routerUptime : "--"}</span>
+            <span>Latency to HQ {hasDevices ? data.network.latencyToHq : "--"}</span>
+            <span>Offline mode: {hasDevices ? data.network.offlineModeNote : "Unavailable"}</span>
           </div>
         </div>
 
         {/* Devices Online Card */}
         <div className="lg:col-span-2 rounded-[16px] border border-border bg-surface p-5 flex flex-col justify-between">
           <span className="text-body-s text-text-muted">Devices online</span>
-          <div className="text-display-m text-text my-2">
+          <div className={cn("text-display-m my-2", hasDevices ? "text-text" : "text-text-muted")}>
             {data.onlineCount}/{data.totalCount}
           </div>
-          <span className="text-caption-bold text-warning">
-            {data.attentionCount} needs attention
-          </span>
+          {!hasDevices ? (
+            <span className="text-caption-bold text-text-muted">
+              No devices paired
+            </span>
+          ) : data.attentionCount > 0 ? (
+            <span className="text-caption-bold text-warning">
+              {data.attentionCount} needs attention
+            </span>
+          ) : (
+            <span className="text-caption-bold text-success">
+              All devices healthy
+            </span>
+          )}
         </div>
       </div>
 
@@ -251,7 +288,7 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
           <div>
             <h3 className="text-heading-s text-text">Paired devices</h3>
             <p className="text-caption text-text-muted mt-0.5">
-              {data.devices.length} devices · latest app {data.latestVersion} ·{" "}
+              {data.devices.length} devices · latest app {data.latestVersion || "v1.0.0"} ·{" "}
               {pendingUpdateCount} update pending
             </p>
           </div>

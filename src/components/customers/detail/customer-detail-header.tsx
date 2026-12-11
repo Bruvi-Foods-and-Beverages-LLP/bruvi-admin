@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CustomerEntity } from "@/types/customers";
+import { CustomerEntity, CustomerSubscription } from "@/types/customers";
 import { Star } from "lucide-react";
 
 interface CustomerDetailHeaderProps {
   customer: CustomerEntity;
+  subscription?: CustomerSubscription | null;
   onOpenMessageModal?: () => void;
   onOpenCouponModal?: () => void;
   onOpenAddPointsModal: () => void;
@@ -14,6 +15,7 @@ interface CustomerDetailHeaderProps {
 
 export function CustomerDetailHeader({
   customer,
+  subscription,
   onOpenMessageModal,
   onOpenCouponModal,
   onOpenAddPointsModal,
@@ -25,7 +27,7 @@ export function CustomerDetailHeader({
       case "Gold":
         return "bg-[#fdf0d8] text-[#9a5b00]";
       case "Silver":
-        return "bg-[#f5f7fa] text-[#3f4b5e]";
+        return "bg-[#edf1f7] border border-[#cbd5e1] text-[#3f4b5e]";
       case "Bronze":
       default:
         return "bg-[#fef3eb] text-[#b45309]";
@@ -80,11 +82,12 @@ export function CustomerDetailHeader({
               </span>
 
               {/* BRUVI Club Subscription Badge (Figma Node 474:287028) */}
-              {customer.tags.some((t) => t.toLowerCase().includes("club")) && (
-                <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-[#0f2340] text-white font-sans font-bold text-[12px] leading-4 [font-variation-settings:'wght'_700]">
-                  BRUVI Club Daily
-                </span>
-              )}
+              {subscription &&
+                !["None", "Inactive", "Cancelled"].includes(subscription.status) && (
+                  <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-[#0f2340] text-white font-sans font-bold text-[12px] leading-4 [font-variation-settings:'wght'_700]">
+                    {customer.tags[0] || subscription.planName.split(" · ")[0]}
+                  </span>
+                )}
             </div>
 
             {/* Subtitle Meta Line (Figma Node 474:288175) */}

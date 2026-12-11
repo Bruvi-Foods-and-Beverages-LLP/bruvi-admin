@@ -74,7 +74,7 @@ export function TrainingDirectoryView() {
   const headline = kpis?.headline;
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       <div className="w-full flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <span className="font-sans text-[11px] leading-4 font-semibold tracking-[0.06em] uppercase text-text-muted">

@@ -120,7 +120,7 @@ export interface CustomerRecentActivityItem {
 
 export interface CustomerSubscription {
   planName: string;
-  status: 'Active' | 'Paused' | 'Expired' | 'None';
+  status: 'Active' | 'Trialing' | 'Past due' | 'Paused' | 'Cancelled' | 'Expired' | 'Inactive' | 'None';
   usedDrinks: number;
   totalDrinks: number;
   cycleText: string;
@@ -156,6 +156,25 @@ export interface CustomerNote {
   content: string;
 }
 
+export interface CustomerCouponItem {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  offerType: 'PERCENT' | 'FLAT' | 'BOGO' | 'FREE_ITEM';
+  offerText: string;
+  status: 'ACTIVE' | 'SCHEDULED' | 'PAUSED' | 'EXPIRED' | 'EXHAUSTED' | 'ARCHIVED';
+  redemptionMode: 'CODE' | 'AUTO';
+  channels: string[];
+  startsAt: string | null;
+  endsAt: string | null;
+  perCustomerLimit: number | null;
+  maxRedemptions: number | null;
+  redemptionCount: number;
+  customerRedemptions: number;
+  createdAt: string;
+}
+
 export interface CustomerOverviewDetail {
   customer: CustomerEntity;
   metrics: CustomerKpiMetrics;
@@ -163,6 +182,7 @@ export interface CustomerOverviewDetail {
   recentActivity: CustomerRecentActivityItem[];
   subscription: CustomerSubscription | null;
   preferences: CustomerPreferences;
+  coupons?: CustomerCouponItem[];
   latestNote: CustomerNote | null;
 }
 
@@ -195,6 +215,7 @@ export interface CustomerOrdersDetail {
   currentMonthSpend: number;
   currentMonthLabel: string;
   totalOrders: number;
+  networkAppSharePercent?: number;
   channelSplit: {
     app: { count: number; percentage: number };
     counter: { count: number; percentage: number };

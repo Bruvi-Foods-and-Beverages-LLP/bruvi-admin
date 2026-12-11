@@ -4,13 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Plus, Search } from "lucide-react";
+import { CardEmpty, CardError, TableSkeletonRows } from "@/components/ui/card-states";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
-import {
-  INITIAL_PREP_RECIPES,
-  type PrepRecipeListItem,
-  type PrepStorageFilter,
-} from "./types";
+import { recipeApiError } from "@/lib/api/recipes";
+import { usePrepList } from "@/lib/recipes/queries";
+import { RecipeSectionTabs } from "@/components/recipes/recipe-section-tabs";
+import type { PrepRecipeList, PrepStorageFilter } from "./types";
 
 /**
  * A034 Prep Recipes List View (Figma node 813:40707)
@@ -19,19 +19,20 @@ export function PrepListView() {
   const router = useRouter();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<PrepStorageFilter>("all");
-  const [notice, setNotice] = React.useState<string | null>(null);
+  const listQuery = usePrepList("");
+  const list: PrepRecipeList | null = listQuery.data ?? null;
+  const error = listQuery.error ? recipeApiError(listQuery.error, "Could not load prep recipes.") : null;
 
-  const items: PrepRecipeListItem[] = INITIAL_PREP_RECIPES;
-
-  const chillerCount = items.filter((i) => i.storageType === "chiller").length;
-  const ambientCount = items.filter((i) => i.storageType === "ambient").length;
-  const draftsCount = items.filter((i) => i.isDraft).length;
+  const items = React.useMemo(() => list?.items ?? [], [list]);
+  const counts = list?.counts ?? { all: 0, chiller: 0, ambient: 0, freezer: 0, drafts: 0 };
+  const drinksUsing = items.reduce((sum, i) => sum + i.usedInCount, 0);
 
   const filtered = React.useMemo(() => {
     return items.filter((item) => {
       if (filter === "chiller" && item.storageType !== "chiller") return false;
       if (filter === "ambient" && item.storageType !== "ambient") return false;
-      if (filter === "drafts" && !item.isDraft) return false;
+      if (filter === "freezer" && item.storageType !== "freezer") return false;
+      if (filter === "drafts" && !item.hasOpenDraft) return false;
       const q = query.trim().toLowerCase();
       if (!q) return true;
       return (
@@ -42,19 +43,8 @@ export function PrepListView() {
     });
   }, [items, filter, query]);
 
-  const handlePrintBatchSheet = () => {
-    setNotice("Prepared printable batch sheet for 7 prep recipes");
-    setTimeout(() => setNotice(null), 3000);
-  };
-
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12 select-none">
-      {notice && (
-        <div className="fixed top-20 right-6 z-50 rounded-[12px] bg-primary px-4 py-2.5 text-caption-bold text-white shadow-floating">
-          {notice}
-        </div>
-      )}
-
+    <div className="w-full flex flex-col gap-6 pb-12 select-none">
       {/* Header */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
@@ -63,14 +53,6 @@ export function PrepListView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="workspace"
-            size="compact"
-            onClick={handlePrintBatchSheet}
-          >
-            Print batch sheet
-          </Button>
           <Button variant="default" size="compact" asChild className="gap-1.5">
             <Link href="/recipes/prep/new">
               <Plus className="h-4 w-4" />
@@ -81,22 +63,7 @@ export function PrepListView() {
       </header>
 
       {/* Shared Section Tabs: Drinks & food | Prep recipes */}
-      <div className="flex items-center gap-6 border-b border-border">
-        <Link
-          href="/recipes"
-          className="pb-3 border-b-2 border-transparent text-label-semi text-text-muted hover:text-text transition-colors inline-flex items-center gap-2"
-        >
-          <span>Drinks &amp; food</span>
-          <span className="text-caption text-text-muted tnum">24</span>
-        </Link>
-        <Link
-          href="/recipes/prep"
-          className="pb-3 border-b-2 border-primary text-label text-text inline-flex items-center gap-2"
-        >
-          <span>Prep recipes</span>
-          <span className="text-caption text-text-muted tnum">{items.length}</span>
-        </Link>
-      </div>
+      <RecipeSectionTabs active="prep" prepCount={list ? counts.all : undefined} />
 
       {/* Filter Bar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -107,7 +74,7 @@ export function PrepListView() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search prep recipes and ingredients"
+              placeholder="Search prep recipes"
               className="w-full h-9 rounded-[12px] border border-border-input bg-surface pl-9 pr-3 text-body-s text-text placeholder:text-gray-400 focus:outline-none focus:border-2 focus:border-primary"
             />
           </div>
@@ -115,10 +82,11 @@ export function PrepListView() {
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: "all", label: `All · ${items.length}` },
-                { id: "chiller", label: `Chiller · ${chillerCount}` },
-                { id: "ambient", label: `Ambient · ${ambientCount}` },
-                { id: "drafts", label: `Drafts · ${draftsCount}` },
+                { id: "all", label: `All · ${counts.all}` },
+                { id: "chiller", label: `Chiller · ${counts.chiller}` },
+                { id: "ambient", label: `Ambient · ${counts.ambient}` },
+                ...(counts.freezer > 0 ? [{ id: "freezer", label: `Freezer · ${counts.freezer}` }] : []),
+                { id: "drafts", label: `Drafts · ${counts.drafts}` },
               ] as Array<{ id: PrepStorageFilter; label: string }>
             ).map((pill) => {
               const selected = filter === pill.id;
@@ -143,7 +111,7 @@ export function PrepListView() {
         </div>
 
         <span className="text-caption text-text-muted">
-          Batch cost is per litre or kilo, at today&apos;s supplier prices
+          Cost per litre or kilo, as costed when the version was saved
         </span>
       </div>
 
@@ -220,6 +188,46 @@ export function PrepListView() {
                   </td>
                 </tr>
               ))}
+              {!list && !error && (
+                <tr>
+                  <td colSpan={7} className="p-0">
+                    <TableSkeletonRows rows={6} columns={["w-[30%]", "w-[10%]", "w-[10%]", "w-[12%]", "w-[10%]", "w-[10%]", "w-[12%]"]} rowClassName="h-14 px-6 gap-3" />
+                  </td>
+                </tr>
+              )}
+              {!list && error && (
+                <tr>
+                  <td colSpan={7} className="p-5">
+                    <CardError title="Could not load prep recipes" message={error} onRetry={() => void listQuery.refetch()} />
+                  </td>
+                </tr>
+              )}
+              {list && filtered.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="p-0">
+                    {items.length === 0 ? (
+                      <CardEmpty
+                        icon="bowl"
+                        title="No prep recipes yet"
+                        description="Create one to standardise a batch: what goes in, how long it keeps, how to label it."
+                        actionLabel="New prep recipe"
+                        actionHref="/recipes/prep/new"
+                      />
+                    ) : (
+                      <CardEmpty
+                        icon="search"
+                        title="No prep recipes match"
+                        description="Try another search or storage filter."
+                        actionLabel="Clear filters"
+                        onAction={() => {
+                          setQuery("");
+                          setFilter("all");
+                        }}
+                      />
+                    )}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -227,8 +235,11 @@ export function PrepListView() {
 
       {/* Footer note */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-caption text-text-muted">
-        <span>{items.length} prep recipes · 14 drinks and items use them</span>
-        <span>Stores make batches from the staff app; each tub gets a printed label</span>
+        <span>
+          {counts.all} prep recipe{counts.all === 1 ? "" : "s"}
+          {drinksUsing > 0 ? ` · ${drinksUsing} drink uses` : ""}
+        </span>
+        <span>Link a prep recipe to its stocked item to see which drinks use it</span>
       </div>
     </div>
   );

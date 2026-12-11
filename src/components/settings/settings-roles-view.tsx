@@ -9,6 +9,10 @@ import { FormField, FormInput, FormSelect } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils/cn";
 import { errorMessage, StaffManagementApi, type HqAccess } from "@/lib/api/staff-management";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api/client";
+import { useWorkspaceSettingsQuery } from "@/lib/settings/use-workspace-settings";
+import { InviteDrawer, type HqInvites } from "@/components/settings/settings-invite-drawer";
 
 const IDLE_OPTIONS = [15, 30, 60, 120];
 const SESSION_OPTIONS = [8, 12, 24];
@@ -26,6 +30,20 @@ export function SettingsRolesView() {
   const [newIpLabel, setNewIpLabel] = React.useState("");
   const [ipError, setIpError] = React.useState<string | null>(null);
   const [toast, setToast] = React.useState<{ text: string; error?: boolean } | null>(null);
+  const [inviting, setInviting] = React.useState(false);
+  const invites = useWorkspaceSettingsQuery<HqInvites>("roles/invites");
+  const queryClient = useQueryClient();
+  const revoke = useMutation({
+    mutationFn: (id: string) => apiClient.delete<HqInvites>(`/admin/settings/roles/invites/${id}`),
+    onSuccess(saved) {
+      queryClient.setQueryData(invites.queryKey, saved);
+      showToast("Invite revoked");
+    },
+    onError(err) {
+      showToast(err.message, true);
+    },
+  });
+  const roleName = (code: string) => invites.data?.roles.find((r) => r.code === code)?.name ?? code;
 
   const showToast = (text: string, error = false) => {
     setToast({ text, error });
@@ -152,33 +170,44 @@ export function SettingsRolesView() {
         <div className="flex flex-col gap-6 min-w-0">
           {/* HQ roles Card */}
           <section className="rounded-[16px] border border-border bg-surface shadow-2xs overflow-hidden">
-            <div className="p-6 pb-4 flex flex-wrap items-start justify-between gap-3">
+            <div className="p-5 pb-4 flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-title text-text">HQ roles</h2>
                 <p className="text-caption text-text-muted mt-0.5">
                   Permissions are edited in Staff → Roles
                 </p>
               </div>
-              <Link
-                href="/staff/roles"
-                className="inline-flex items-center gap-1 text-label text-primary hover:underline shrink-0"
-              >
-                <span>Open Staff</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+              <div className="flex items-center gap-4 shrink-0">
+                <button
+                  type="button"
+                  disabled={!invites.data}
+                  onClick={() => setInviting(true)}
+                  className="inline-flex items-center gap-1 text-label text-primary hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Invite</span>
+                </button>
+                <Link
+                  href="/staff/roles"
+                  className="inline-flex items-center gap-1 text-label text-primary hover:underline"
+                >
+                  <span>Open Staff</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full min-w-[440px] border-collapse">
                 <thead>
                   <tr className="h-9 border-y border-border bg-background-subtle/70 text-left">
-                    <th className="px-6 text-caption-bold uppercase tracking-wider text-text-muted">
+                    <th className="px-5 text-caption-bold uppercase tracking-wider text-text-muted">
                       Role
                     </th>
                     <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted text-right">
                       People
                     </th>
-                    <th className="px-6 text-caption-bold uppercase tracking-wider text-text-muted text-right">
+                    <th className="px-5 text-caption-bold uppercase tracking-wider text-text-muted text-right">
                       2FA
                     </th>
                   </tr>
@@ -186,14 +215,14 @@ export function SettingsRolesView() {
                 <tbody className="divide-y divide-border">
                   {(data?.hqRoles ?? []).length === 0 && (
                     <tr>
-                      <td colSpan={3} className="px-6 py-4 text-body-s text-text-secondary">
+                      <td colSpan={3} className="px-5 py-4 text-body-s text-text-secondary">
                         {data ? "No HQ roles." : "Loading…"}
                       </td>
                     </tr>
                   )}
                   {(data?.hqRoles ?? []).map((role) => (
                     <tr key={role.id} className="h-16">
-                      <td className="px-6 py-2">
+                      <td className="px-5 py-2">
                         <div className="flex flex-col">
                           <span className="text-label text-text">{role.name}</span>
                           <span className="text-caption text-text-muted">
@@ -204,7 +233,7 @@ export function SettingsRolesView() {
                       <td className="px-3 text-right text-label text-text tnum">
                         {role.people}
                       </td>
-                      <td className="px-6 text-right">
+                      <td className="px-5 text-right">
                         <span
                           className={cn(
                             "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption-bold tnum",
@@ -221,10 +250,38 @@ export function SettingsRolesView() {
                 </tbody>
               </table>
             </div>
+            {(invites.data?.items.length ?? 0) > 0 && (
+              <div className="border-t border-border">
+                <div className="h-8 px-5 flex items-center bg-background-subtle/70 text-caption-bold uppercase tracking-wider text-text-muted">
+                  Pending invites · {invites.data!.items.length}
+                </div>
+                <ul className="divide-y divide-border">
+                  {invites.data!.items.map((inv) => (
+                    <li key={inv.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-label text-text truncate">{inv.email}</span>
+                        <span className="text-caption text-text-muted">
+                          {roleName(inv.role_code)} · {inv.store_ids ? `${inv.store_ids.length} store${inv.store_ids.length === 1 ? "" : "s"}` : "All stores"}
+                          {inv.access_until ? ` · until ${new Date(inv.access_until).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : ""}
+                          {" · email N/A"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={revoke.isPending}
+                        onClick={() => revoke.mutate(inv.id)}
+                        className="text-caption-bold text-error hover:underline cursor-pointer shrink-0"
+                      >
+                        Revoke
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
-
           {/* Sign-in Card */}
-          <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
+          <section className="rounded-[16px] border border-border bg-surface p-5 shadow-2xs flex flex-col gap-4">
             <h2 className="text-title text-text">Sign-in</h2>
 
             <div className="divide-y divide-border">
@@ -295,7 +352,7 @@ export function SettingsRolesView() {
 
         {/* Right Column: Session timeout + IP allow-list */}
         <div className="flex flex-col gap-6">
-          <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
+          <section className="rounded-[16px] border border-border bg-surface p-5 shadow-2xs flex flex-col gap-4">
             <div>
               <h2 className="text-title text-text">Session timeout</h2>
               <p className="text-caption text-text-muted mt-0.5">
@@ -340,7 +397,7 @@ export function SettingsRolesView() {
             </p>
           </section>
 
-          <section className="rounded-[16px] border border-border bg-surface p-6 shadow-2xs flex flex-col gap-4">
+          <section className="rounded-[16px] border border-border bg-surface p-5 shadow-2xs flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-title text-text">IP allow-list · Finance</h2>
@@ -415,6 +472,14 @@ export function SettingsRolesView() {
           </section>
         </div>
       </div>
+      {inviting && invites.data && (
+        <InviteDrawer
+          data={invites.data}
+          queryKey={invites.queryKey}
+          onClose={() => setInviting(false)}
+          onSaved={(email) => showToast(`Invite saved for ${email}`)}
+        />
+      )}
     </SettingsShell>
   );
 }

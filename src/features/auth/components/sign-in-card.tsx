@@ -12,13 +12,17 @@ import { Button } from "@/components/ui/button";
 import { TextFormField } from "@/components/ui/text-form-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/card";
-import { AdminAuthClient } from "../api/auth-client";
+import { AdminAccountLockedError, AdminAuthClient, AdminTwoStepRequiredError } from "../api/auth-client";
+import { requestGoogleWorkspaceCode } from "../google-sso";
+import { safeRedirect, saveTwoStep } from "../two-step-state";
+import type { SignInOptions } from "../types";
+import { saveAccountLock } from "../lock-state";
 import { useAuthStore } from "@/stores/use-auth-store";
 
 export function SignInCard() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTarget = searchParams.get("redirect") || "/";
+  const redirectTarget = safeRedirect(searchParams.get("redirect"));
 
   // Form State
   const [email, setEmail] = React.useState("");
@@ -34,11 +38,43 @@ export function SignInCard() {
   const [isLoading, setIsLoading] = React.useState(false);
   const [loadingChannel, setLoadingChannel] = React.useState<"google" | "email" | null>(null);
 
-  // Google Workspace SSO Authentication Handler
-  const handleGoogleSSO = () => {
-    setFormError(
-      "Google Workspace SSO is reserved for Enterprise SAML IdP. Please authenticate using your corporate credentials below."
-    );
+  // What the backend offers: Google Workspace (client id, domain) and 2-step by email
+  const [options, setOptions] = React.useState<SignInOptions | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    void AdminAuthClient.signInOptions().then((o) => {
+      if (alive) setOptions(o);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const workspaceDomain = options?.google.hostedDomain ?? "bruvi.in";
+
+  // Google Workspace SSO (authorization code in a popup, swapped by the backend)
+  const handleGoogleSSO = async () => {
+    setFormError(null);
+    const google = options?.google;
+    if (!google?.enabled || !google.clientId) {
+      setFormError("Google Workspace sign-in isn't set up yet. Use your work email and password below.");
+      return;
+    }
+    setIsLoading(true);
+    setLoadingChannel("google");
+    try {
+      const code = await requestGoogleWorkspaceCode(google.clientId, google.hostedDomain);
+      const auth = await AdminAuthClient.loginWithGoogle(code);
+      useAuthStore.getState().setAuth(auth);
+      router.push(redirectTarget);
+    } catch (err: unknown) {
+      if (err instanceof AdminAccountLockedError) {
+        router.push("/locked");
+        return;
+      }
+      setFormError(err instanceof Error ? err.message : "Google sign-in did not complete.");
+      setIsLoading(false);
+      setLoadingChannel(null);
+    }
   };
 
   // Corporate Email & Password Authentication Handler
@@ -73,6 +109,23 @@ export function SignInCard() {
       useAuthStore.getState().setAuth(auth);
       router.push(redirectTarget);
     } catch (err: unknown) {
+      if (err instanceof AdminTwoStepRequiredError) {
+        // Figma A003: the password was right, the emailed code comes next
+        saveTwoStep({
+          email: email.trim().toLowerCase(),
+          challenge: err.challenge,
+          rememberDevice,
+          redirect: redirectTarget,
+        });
+        router.push("/verify");
+        return;
+      }
+      if (err instanceof AdminAccountLockedError) {
+        // Figma A006: show the lock screen with its countdown and the failed attempts
+        saveAccountLock(email.trim().toLowerCase(), err.details);
+        router.push("/locked");
+        return;
+      }
       const message = err instanceof Error ? err.message : "Authentication failed.";
       setFormError(message);
       setIsLoading(false);
@@ -111,7 +164,7 @@ export function SignInCard() {
             Sign in to BRUVI HQ
           </h1>
           <p className="font-sans font-normal text-[14px] leading-5 text-[#55647A]">
-            Use your @bruvi.coffee Google Workspace account, or your work email and HQ password.
+            Use your @{workspaceDomain} Google Workspace account, or your work email and HQ password.
           </p>
         </div>
 
@@ -129,7 +182,7 @@ export function SignInCard() {
           <Button
             type="button"
             variant="workspace"
-            onClick={handleGoogleSSO}
+            onClick={() => void handleGoogleSSO()}
             disabled={isLoading}
             className="w-full h-12 flex items-center justify-center gap-3 px-5 rounded-[12px] border-[1.5px] border-[#BCC6D3] text-[#0F2340] font-sans font-bold text-[16px] leading-5"
           >

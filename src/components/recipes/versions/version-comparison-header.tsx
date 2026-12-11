@@ -2,12 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { RecipeVersionComparison } from "@/types/recipes";
+import { isOpenDraftStatus, RecipeVersionComparison } from "@/types/recipes";
 
 interface VersionComparisonHeaderProps {
   comparison: RecipeVersionComparison;
   onEditDraft?: () => void;
-  onApprovePublish?: () => void;
+  onApprove?: () => void;
+  onPublish?: () => void;
+  isBusy?: boolean;
 }
 
 /**
@@ -18,8 +20,12 @@ interface VersionComparisonHeaderProps {
 export function VersionComparisonHeader({
   comparison,
   onEditDraft,
-  onApprovePublish,
+  onApprove,
+  onPublish,
+  isBusy = false,
 }: VersionComparisonHeaderProps) {
+  const versionLabel = `v${comparison.draftVersionNumber}`;
+  const isDraft = isOpenDraftStatus(comparison.draftStatus);
   return (
     <div className="w-full flex flex-col md:flex-row md:items-end justify-between gap-4">
       {/* Left: Breadcrumbs + Title + Status Badges (Figma Frame 474:230348) */}
@@ -54,21 +60,44 @@ export function VersionComparisonHeader({
 
       {/* Right: Actions (Figma Frame 474:230354) */}
       <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onEditDraft}
-          className="h-9 px-4 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label inline-flex items-center justify-center transition-colors cursor-pointer select-none"
-        >
-          <span>Edit draft</span>
-        </button>
+        {isDraft && onEditDraft && (
+          <button
+            type="button"
+            onClick={onEditDraft}
+            className="h-9 px-4 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label inline-flex items-center justify-center transition-colors cursor-pointer select-none"
+          >
+            <span>Edit draft</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={onApprovePublish}
-          className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold inline-flex items-center justify-center transition-colors cursor-pointer select-none shadow-2xs"
-        >
-          <span>Approve & publish v5</span>
-        </button>
+        {comparison.draftStatus === "PILOT" && (
+          <Link
+            href={`/recipes/${comparison.recipeId}/pilot`}
+            className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold inline-flex items-center justify-center transition-colors select-none shadow-2xs"
+          >
+            Pilot results
+          </Link>
+        )}
+
+        {comparison.canPublish ? (
+          <button
+            type="button"
+            onClick={onPublish}
+            disabled={isBusy}
+            className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold inline-flex items-center justify-center transition-colors cursor-pointer select-none shadow-2xs disabled:opacity-60"
+          >
+            <span>Publish {versionLabel}</span>
+          </button>
+        ) : comparison.canApprove ? (
+          <button
+            type="button"
+            onClick={onApprove}
+            disabled={isBusy}
+            className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold inline-flex items-center justify-center transition-colors cursor-pointer select-none shadow-2xs disabled:opacity-60"
+          >
+            <span>Approve &amp; publish {versionLabel}</span>
+          </button>
+        ) : null}
       </div>
     </div>
   );

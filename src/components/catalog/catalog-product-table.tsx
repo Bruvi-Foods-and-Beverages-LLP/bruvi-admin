@@ -207,6 +207,9 @@ export function CatalogProductTable() {
                   Boolean(product.hiddenStoresCount && product.hiddenStoresCount > 0);
                 const isDraft = product.status === "DRAFT";
                 const isArchived = product.status === "ARCHIVED";
+                const productHref = isDraft
+                  ? `/catalog/${product.id}/edit/details?returnTo=${encodeURIComponent("/catalog")}`
+                  : `/catalog/${product.id}`;
 
                 // Subtitle: computed from database fields
                 const subtitle =
@@ -246,7 +249,7 @@ export function CatalogProductTable() {
                     <div className="w-[254px] shrink-0 flex items-center gap-3 min-w-0">
                       {/* Image Thumbnail (40x40 rounded-[8px]) */}
                       <Link
-                        href={`/catalog/${product.id}`}
+                        href={productHref}
                         prefetch
                         className="relative h-10 w-10 rounded-[8px] bg-[#f5f7fa] border border-[#dce2ea] overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
                       >
@@ -256,7 +259,7 @@ export function CatalogProductTable() {
                       {/* Title & Subtitle Stack */}
                       <div className="flex flex-col justify-center min-w-0 flex-1">
                         <Link
-                          href={`/catalog/${product.id}`}
+                          href={productHref}
                           prefetch
                           className="text-left text-[14px] leading-5 font-bold text-[#0F2340] hover:text-[#1C3A66] hover:underline truncate cursor-pointer font-sans"
                         >
@@ -337,10 +340,10 @@ export function CatalogProductTable() {
                     {/* 9. Action Button (Figma 225:90415 - w: 24px) */}
                     <div className="w-6 shrink-0 flex items-center justify-center">
                       <Link
-                        href={`/catalog/${product.id}`}
+                        href={productHref}
                         prefetch
                         className="p-1 rounded-[6px] text-[#55647A] hover:text-[#0F2340] hover:bg-[#ebeff4] transition-colors cursor-pointer"
-                        title="View product details"
+                        title={isDraft ? "Continue editing draft" : "View product details"}
                       >
                         <MoreVertical className="h-4 w-4" />
                       </Link>

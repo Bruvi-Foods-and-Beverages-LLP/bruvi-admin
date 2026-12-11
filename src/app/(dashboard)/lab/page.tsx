@@ -30,7 +30,7 @@ export default function LabProductsPage() {
   const liveBatch = overview?.liveBatch || batches.find((b) => b.status === "LIVE") || null;
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-16">
+    <div className="w-full flex flex-col gap-6 pb-16">
       {/* 1. Header (Figma 474:244362) */}
       <LabOverviewHeader />
 
@@ -55,6 +55,8 @@ export default function LabProductsPage() {
           {/* 4. Batches Table (Figma 474:244490) */}
           <LabBatchesTable
             batches={batches}
+            totalBatches={overview?.totalBatches}
+            backlogIdeasCount={overview?.backlogIdeasCount}
             onPromoteClick={(batch) => setSelectedPromoteBatch(batch)}
           />
         </>

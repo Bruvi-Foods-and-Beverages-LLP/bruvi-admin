@@ -8,10 +8,11 @@ export const metadata: Metadata = {
 };
 
 export default async function IngredientDetailPage({
-  params,
+  params, searchParams,
 }: {
+  searchParams: Promise<{store?: string}>;
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <IngredientDetailView ingredientId={id} />;
+  return <IngredientDetailView ingredientId={id} store={(await searchParams).store} />;
 }

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { CatalogApi } from "@/lib/api/catalog";
 import { FormCard } from "@/components/ui/form-card";
@@ -169,7 +170,16 @@ function CategoryEditor({
   );
 }
 
+/** Only same-app paths, so the page can't be used to send someone elsewhere. */
+function safeReturnTo(value: string | null): string | null {
+  return value && value.startsWith("/") && !value.startsWith("//") ? value : null;
+}
+
 export default function CategoriesPage() {
+  const router = useRouter();
+  // Opened from another flow (e.g. the new-recipe wizard): add straight away, then go back.
+  const [returnTo, setReturnTo] = React.useState<string | null>(null);
+  const sentBack = React.useRef(false);
   const [rows, setRows] = React.useState<CategoryRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
@@ -189,9 +199,29 @@ export default function CategoriesPage() {
     fetchCategories();
   }, [fetchCategories]);
 
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const back = safeReturnTo(params.get("returnTo"));
+    if (params.get("create") === "1") {
+      setReturnTo(back);
+      setIsAddModalOpen(true);
+    }
+  }, []);
+
   const handleCategoryCreated = (createdRaw: Record<string, unknown>) => {
     const newRow = toRow(createdRaw);
     setRows((prev) => (prev ? [...prev, newRow] : [newRow]));
+    if (returnTo) {
+      sentBack.current = true;
+      const sep = returnTo.includes("?") ? "&" : "?";
+      router.push(`${returnTo}${sep}category=${encodeURIComponent(newRow.name)}`);
+    }
+  };
+
+  const handleAddModalClose = () => {
+    setIsAddModalOpen(false);
+    // The modal also closes after a save, which already sent the user back.
+    if (returnTo && !sentBack.current) router.push(returnTo);
   };
 
   const handleCategoryDeleted = (deletedId: string) => {
@@ -199,7 +229,7 @@ export default function CategoriesPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-6 pb-12">
+    <div className="flex w-full flex-col gap-6 pb-12">
       {/* Header with Navigation and Add Category Action */}
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
@@ -235,7 +265,7 @@ export default function CategoriesPage() {
       {/* Add Category Modal */}
       <AddCategoryModal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        onClose={handleAddModalClose}
         onSuccess={handleCategoryCreated}
         nextDisplayOrder={rows?.length ?? 0}
       />

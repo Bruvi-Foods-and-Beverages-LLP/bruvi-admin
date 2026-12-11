@@ -11,14 +11,14 @@ interface ConversionFunnelCardProps {
 
 export function ConversionFunnelCard({
   stages,
-  batchName = "Batch 07",
+  batchName,
 }: ConversionFunnelCardProps) {
   return (
     <div className="rounded-[16px] border border-[#dce2ea] bg-white p-5 shadow-2xs flex flex-col gap-5">
       <div className="flex items-center justify-between pb-3 border-b border-[#dce2ea]">
         <div>
           <h3 className="text-title text-[#0F2340]">
-            Conversion funnel ({batchName})
+            Conversion funnel{batchName ? ` (${batchName})` : ""}
           </h3>
           <p className="text-caption text-[#55647A]">
             Cross-channel customer journey from discovery to repeat order

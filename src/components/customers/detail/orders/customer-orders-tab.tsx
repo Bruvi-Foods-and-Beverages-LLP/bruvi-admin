@@ -78,7 +78,7 @@ export function CustomerOrdersTab({ ordersDetail }: CustomerOrdersTabProps) {
     );
   }
 
-  const { spendByMonth, spendSummaryText, currentMonthSpend, currentMonthLabel, totalOrders, channelSplit, orders } =
+  const { spendByMonth, spendSummaryText, currentMonthSpend, currentMonthLabel, totalOrders, networkAppSharePercent, channelSplit, orders } =
     ordersDetail;
   const maxMonth = Math.max(...spendByMonth.map((m) => m.amount), 1);
 
@@ -135,6 +135,7 @@ export function CustomerOrdersTab({ ordersDetail }: CustomerOrdersTabProps) {
             <h3 className="font-sans font-extrabold text-[18px] leading-[26px] text-[#0f2340]">Channel split</h3>
             <p className="font-sans font-medium text-[12px] leading-4 text-[#3f4b5e]">
               {totalOrders} order{totalOrders === 1 ? "" : "s"}
+              {networkAppSharePercent !== undefined ? ` · network app share ${networkAppSharePercent}%` : ""}
             </p>
           </div>
 
