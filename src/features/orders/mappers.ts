@@ -7,6 +7,8 @@ import {
   PaymentGatewayEvent,
   PaymentMethod,
   OrderTimelineDetail,
+  OrderServiceLevel,
+  CustomerProfile,
 } from '@/types/orders';
 import {
   BackendOrderListItem,
@@ -14,11 +16,108 @@ import {
 } from './types';
 
 function formatMaskedPhone(phone?: string, memberSince?: string): string {
-  if (!phone) return "+91 ••••• •••••";
+  if (!phone) return memberSince ? `No phone on file · since ${memberSince}` : "No phone on file";
   const digits = phone.replace(/[^0-9]/g, "");
   const last5 = digits.length >= 5 ? digits.slice(-5) : digits;
   const sincePart = memberSince ? ` · since ${memberSince}` : "";
   return `+91 ••••• ${last5}${sincePart}`;
+}
+
+/** The customer card, only from what the backend sent. */
+export function customerProfileFrom(detail: BackendOrderDetail): CustomerProfile {
+  const cust = detail.customer || ({} as BackendOrderDetail['customer']);
+  const name = cust.name || detail.customerName || 'Guest';
+  const phone = cust.phone || detail.customerPhone;
+  return {
+    initials: cust.initials || name.slice(0, 2).toUpperCase(),
+    name,
+    phone: formatMaskedPhone(phone, cust.memberSince),
+    memberSince: cust.memberSince || null,
+    tier: cust.tier || null,
+    points: cust.points || null,
+    totalOrders: typeof cust.totalOrders === 'number' ? cust.totalOrders : null,
+    lifetimeSpend: cust.lifetimeSpend || null,
+    note: cust.note || null,
+  };
+}
+
+const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
+
+/** "4m 12s", "1h 05m", "45s". */
+export function formatDuration(msValue: number): string {
+  if (!Number.isFinite(msValue) || msValue < 0) return '—';
+  const total = Math.round(msValue / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
+  if (m) return `${m}m ${String(sec).padStart(2, '0')}s`;
+  return `${sec}s`;
+}
+
+interface ServiceTimes {
+  elapsedMs: number;
+  targetMs: number | null;
+  finished: boolean;
+  late: boolean;
+}
+
+function serviceTimes(detail: BackendOrderDetail, now: number): ServiceTimes {
+  const placed = ms(detail.placedAt ?? detail.createdAt);
+  const endIso = detail.readyAt ?? detail.completedAt ?? detail.cancelledAt;
+  const end = endIso ? ms(endIso) : now;
+  const promised = ms(detail.promisedReadyAt);
+  const targetMs = Number.isFinite(promised) && Number.isFinite(placed) ? promised - placed : null;
+  const elapsedMs = end - placed;
+  return { elapsedMs, targetMs, finished: !!endIso, late: targetMs !== null && elapsedMs > targetMs };
+}
+
+/** Prep service level from the order's own timestamps (placed → preparing → ready, against the promised time). */
+export function computeServiceLevel(detail: BackendOrderDetail, now = Date.now()): OrderServiceLevel {
+  const { elapsedMs, targetMs, finished, late } = serviceTimes(detail, now);
+  const placed = ms(detail.placedAt ?? detail.createdAt);
+  const preparing = ms(detail.preparingAt);
+  const ready = ms(detail.readyAt);
+  const hasTarget = targetMs !== null && targetMs > 0;
+
+  let percentageSuccess = 0;
+  let percentageOver = 0;
+  if (hasTarget && Number.isFinite(elapsedMs)) {
+    if (late) {
+      percentageSuccess = Math.round((targetMs / elapsedMs) * 100);
+      percentageOver = 100 - percentageSuccess;
+    } else {
+      percentageSuccess = Math.min(100, Math.round((elapsedMs / targetMs) * 100));
+    }
+  }
+
+  return {
+    statusText: !hasTarget
+      ? finished ? 'Ready' : 'No promised time'
+      : finished
+        ? late ? 'Ready late' : 'Ready on time'
+        : late ? 'Running late' : 'On track',
+    elapsedTime: formatDuration(elapsedMs),
+    elapsedSubtext: hasTarget ? `Target ${formatDuration(targetMs)} prep` : 'No promised ready time',
+    targetTime: hasTarget ? formatDuration(targetMs) : '—',
+    percentageSuccess,
+    percentageOver,
+    queueWait: Number.isFinite(preparing) ? formatDuration(preparing - placed) : '—',
+    makeTime: Number.isFinite(preparing) && Number.isFinite(ready) ? formatDuration(ready - preparing) : '—',
+    readyBy: detail.promisedReadyAt
+      ? new Date(detail.promisedReadyAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+      : '--:--',
+  };
+}
+
+export function serviceLevelExplanation(detail: BackendOrderDetail, now = Date.now()): string {
+  const { elapsedMs, targetMs, finished, late } = serviceTimes(detail, now);
+  if (targetMs === null || targetMs <= 0) return 'No promised ready time was set for this order.';
+  if (late) {
+    const over = formatDuration(elapsedMs - targetMs);
+    return finished ? `Ready ${over} after the promised time.` : `${over} past the promised ready time.`;
+  }
+  return finished ? 'Prepared within the promised time.' : 'Within the promised time so far.';
 }
 
 export class AdminOrderMapper {
@@ -80,22 +179,7 @@ export class AdminOrderMapper {
   } {
     const order = this.toUIOrder(detail);
 
-    const cust = detail.customer || ({} as any);
-    const customerPhoneFormatted = cust.phone
-      ? formatMaskedPhone(cust.phone, cust.memberSince)
-      : (detail.customerPhone ? formatMaskedPhone(detail.customerPhone) : '+91 ••••• 83435 · since Nov 2026');
-
-    order.customerProfile = {
-      initials: cust.initials || (cust.name || detail.customerName || 'V').slice(0, 2).toUpperCase(),
-      name: cust.name || detail.customerName || 'Valued Customer',
-      phone: customerPhoneFormatted,
-      memberSince: cust.memberSince || 'Nov 2026',
-      tier: (cust.tier as any) || 'Gold',
-      points: cust.points || '1,240',
-      totalOrders: cust.totalOrders || 1,
-      lifetimeSpend: cust.lifetimeSpend || `₹${detail.totalAmount}`,
-      note: cust.note || `Usually orders ${order.items?.[0]?.productName || 'Cold Brew'} · no complaints on file`,
-    };
+    order.customerProfile = customerProfileFrom(detail);
 
     const payment = this.toPaymentDetail(detail);
 
@@ -126,20 +210,10 @@ export class AdminOrderMapper {
       totalAmount: detail.totalAmount,
       events: timelineEvents,
       upcomingSteps: [],
-      serviceLevel: {
-        statusText: 'On track',
-        elapsedTime: '4m 12s',
-        elapsedSubtext: 'Target 8m prep',
-        targetTime: '8m',
-        percentageSuccess: 92,
-        percentageOver: 8,
-        queueWait: '1m 20s',
-        makeTime: '2m 52s',
-        readyBy: detail.promisedReadyAt ? new Date(detail.promisedReadyAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '--:--',
-      },
+      serviceLevel: computeServiceLevel(detail),
       whyItsLate: {
-        title: 'Timeline Summary',
-        explanation: 'All orders processed within SLA targets.',
+        title: 'Timeline summary',
+        explanation: serviceLevelExplanation(detail),
         customerActionsCount: detail.timeline.filter((t) => t.actorType === 'CUSTOMER').length,
         staffActionsCount: detail.timeline.filter((t) => t.actorType === 'STAFF').length,
         systemEventsCount: detail.timeline.filter((t) => t.actorType === 'SYSTEM').length,

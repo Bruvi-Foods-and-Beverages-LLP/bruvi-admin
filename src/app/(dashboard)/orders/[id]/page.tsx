@@ -16,7 +16,7 @@ import { GstInfoTooltip } from "@/components/orders/gst-info-tooltip";
 import { cn } from "@/lib/utils/cn";
 
 import { OrdersApi } from "@/lib/api/orders";
-import { AdminOrderMapper } from "@/features/orders/mappers";
+import { AdminOrderMapper, computeServiceLevel, customerProfileFrom } from "@/features/orders/mappers";
 import type { BackendOrderDetail, NextAction } from "@/features/orders/types";
 
 interface PageProps {
@@ -201,35 +201,29 @@ export default function OrderDetailPage({ params }: PageProps) {
   // Table orders: served at the table, with the customer's note for the kitchen
   const isDineIn = order.serviceType === "DINE_IN" || order.channel === "QR dine-in";
 
-  const rawPhone = backendDetail?.customer?.phone || order.customerPhone || "";
-  const phoneDigits = rawPhone.replace(/[^0-9]/g, "");
-  const last5 = phoneDigits.length >= 5 ? phoneDigits.slice(-5) : phoneDigits || "83435";
-  const memberSince = backendDetail?.customer?.memberSince || order.customerProfile?.memberSince || "Nov 2026";
-  const maskedPhone = `+91 ••••• ${last5} · since ${memberSince}`;
+  // Customer card: only what the backend sent; unknown values render as "—".
+  const profile = backendDetail
+    ? customerProfileFrom(backendDetail)
+    : order.customerProfile ?? {
+        initials: (order.customerName || "—").slice(0, 2).toUpperCase(),
+        name: order.customerName || "Guest",
+        phone: "No phone on file",
+        memberSince: null,
+        tier: null,
+        points: null,
+        totalOrders: null,
+        lifetimeSpend: null,
+        note: null,
+      };
 
-  const profile = {
-    initials:
-      backendDetail?.customer?.initials ||
-      order.customerProfile?.initials ||
-      (order.customerName || "V").slice(0, 2).toUpperCase(),
-    name: backendDetail?.customer?.name || order.customerProfile?.name || order.customerName || "Valued Customer",
-    phone: maskedPhone,
-    memberSince,
-    tier: (backendDetail?.customer?.tier as any) || order.customerProfile?.tier || ("Gold" as const),
-    points: backendDetail?.customer?.points || order.customerProfile?.points || "1,240",
-    totalOrders: backendDetail?.customer?.totalOrders || order.customerProfile?.totalOrders || 1,
-    lifetimeSpend: backendDetail?.customer?.lifetimeSpend || order.customerProfile?.lifetimeSpend || `₹${order.totalAmount}`,
-    note: backendDetail?.customer?.note || order.customerProfile?.note || `Usually orders ${order.items?.[0]?.productName || "Cold Brew"} · no complaints on file`,
-  };
-
-  const timelineEvents = order.timeline || [
-    { time: "9:31", event: "Placed in app · iPhone, v3.2", dotColor: "#55647a" },
-    { time: "9:31", event: "Payment authorized · UPI", dotColor: "#55647a" },
-    { time: "9:31", event: "Auto-accepted · ticket to Bar 1 KDS", dotColor: "#55647a" },
-    { time: "9:37", event: "Started by Arjun S.", dotColor: "#55647a" },
-    { time: "9:37", event: "Customer notified “Preparing”", dotColor: "#55647a" },
-    { time: "Now", event: "Preparing · ready by 9:45", isCurrent: true, dotColor: "#22629e" },
-  ];
+  // Latest events from the order's own timeline (GET /admin/orders/:id → timeline).
+  const isOpenOrder = !["Completed", "Cancelled", "Part refund"].includes(order.status);
+  const orderedEvents = [...(backendDetail?.timeline ?? [])].sort((a, b) => a.seq - b.seq);
+  const timelineEvents = orderedEvents.slice(-6).map((ev, idx, arr) => ({
+    time: new Date(ev.timestamp).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
+    event: ev.title,
+    isCurrent: isOpenOrder && idx === arr.length - 1,
+  }));
 
   // Real payment line from the API (paying attempt + refunds); nothing invented.
   const pay = backendDetail ? AdminOrderMapper.toPaymentDetail(backendDetail) : null;
@@ -274,11 +268,16 @@ export default function OrderDetailPage({ params }: PageProps) {
         .join(" · ") || "No gateway reference yet"
     : "Loading payment…";
 
-  const slaInfo = order.sla || {
-    elapsedText: "10 min since placed · target 8 min",
-    busyModeText: "Busy mode +10",
-    percentage: 80,
-  };
+  const service = backendDetail ? computeServiceLevel(backendDetail) : null;
+  const slaInfo = service
+    ? {
+        elapsedText: `${service.elapsedTime} since placed · ${
+          service.targetTime === "—" ? "no promised time" : `target ${service.targetTime}`
+        }`,
+        busyModeText: service.statusText,
+        percentage: service.percentageSuccess + service.percentageOver,
+      }
+    : null;
 
   return (
     <div className="flex flex-col gap-6 w-full pb-12">
@@ -389,7 +388,7 @@ export default function OrderDetailPage({ params }: PageProps) {
                 Items · {order.itemCount}
               </h2>
               <span className="text-caption text-text-secondary">
-                Ticket on {order.kdsStation || "Bar 1 KDS"} ·{" "}
+                {order.kdsStation ? `Ticket on ${order.kdsStation} · ` : ""}
                 {isDineIn ? `serve to ${order.tableLabel || "table"}` : "pickup at counter"}
               </span>
             </div>
@@ -573,13 +572,13 @@ export default function OrderDetailPage({ params }: PageProps) {
               <div>
                 <span className="text-caption text-text-secondary block">Assigned station</span>
                 <span className="text-body-s font-bold text-[#0f2340] mt-0.5 block">
-                  {order.kdsStation || "Bar 1 KDS (Hot & Cold)"}
+                  {order.kdsStation || "—"}
                 </span>
               </div>
               <div>
                 <span className="text-caption text-text-secondary block">Barista on ticket</span>
                 <span className="text-body-s font-bold text-[#0f2340] mt-0.5 block">
-                  {order.baristaName || "Arjun S. · Shift Lead"}
+                  {order.baristaName || "—"}
                 </span>
               </div>
               <div>
@@ -594,7 +593,7 @@ export default function OrderDetailPage({ params }: PageProps) {
                   <>
                     <span className="text-caption text-text-secondary block">Priority tier</span>
                     <span className="text-body-s font-bold text-[#9a5b00] mt-0.5 block">
-                      {order.priorityTier || "Standard app prep"}
+                      {order.priorityTier || "—"}
                     </span>
                   </>
                 )}
@@ -639,7 +638,7 @@ export default function OrderDetailPage({ params }: PageProps) {
 
               {/* Gold Tier Pill */}
               <div className="h-6 px-2 rounded-[12px] bg-[#a9d8f3] text-caption-bold text-[#0f2340] font-extrabold flex items-center shrink-0">
-                <span>{profile.tier}</span>
+                <span>{profile.tier ?? "No tier"}</span>
               </div>
             </div>
 
@@ -648,27 +647,27 @@ export default function OrderDetailPage({ params }: PageProps) {
               <div className="p-3 rounded-[12px] bg-[#f5f7fa] border border-[#dce2ea] flex flex-col">
                 <span className="text-caption text-text-secondary">Points</span>
                 <span className="text-[16px] leading-6 font-extrabold font-display text-[#0f2340] tnum mt-0.5">
-                  {profile.points}
+                  {profile.points ?? "—"}
                 </span>
               </div>
               <div className="p-3 rounded-[12px] bg-[#f5f7fa] border border-[#dce2ea] flex flex-col">
                 <span className="text-caption text-text-secondary">Orders</span>
                 <span className="text-[16px] leading-6 font-extrabold font-display text-[#0f2340] tnum mt-0.5">
-                  {profile.totalOrders}
+                  {profile.totalOrders ?? "—"}
                 </span>
               </div>
               <div className="p-3 rounded-[12px] bg-[#f5f7fa] border border-[#dce2ea] flex flex-col">
                 <span className="text-caption text-text-secondary">Lifetime</span>
                 <span className="text-[16px] leading-6 font-extrabold font-display text-[#0f2340] tnum mt-0.5">
-                  {profile.lifetimeSpend}
+                  {profile.lifetimeSpend ?? "—"}
                 </span>
               </div>
             </div>
 
             {/* Note text */}
-            <p className="text-caption text-text-secondary leading-relaxed">
-              {profile.note}
-            </p>
+            {profile.note && (
+              <p className="text-caption text-text-secondary leading-relaxed">{profile.note}</p>
+            )}
           </div>
 
           {/* Card 5: Timeline Card (Figma 225:101630, 400x468) */}
@@ -688,6 +687,11 @@ export default function OrderDetailPage({ params }: PageProps) {
 
             {/* Events List */}
             <div className="flex flex-col gap-3 py-1">
+              {timelineEvents.length === 0 && (
+                <span className="text-body-s text-text-secondary">
+                  {backendDetail ? "No events recorded yet." : "Loading events…"}
+                </span>
+              )}
               {timelineEvents.map((evt, idx) => (
                 <div key={idx} className="flex items-center gap-3 text-body-s">
                   {/* Dot */}
@@ -721,7 +725,8 @@ export default function OrderDetailPage({ params }: PageProps) {
               ))}
             </div>
 
-            {/* SLA Alert Box (Figma 225:101659, bg #fdf0d8) */}
+            {/* SLA Alert Box (Figma 225:101659, bg #fdf0d8) — from the order's own timestamps */}
+            {slaInfo && (
             <div className="mt-2 p-3 rounded-[16px] bg-[#fdf0d8] border border-[#f0dfbe] flex flex-col gap-2">
               <div className="flex items-center justify-between text-caption-bold text-[#9a5b00]">
                 <span>{slaInfo.elapsedText}</span>
@@ -736,6 +741,7 @@ export default function OrderDetailPage({ params }: PageProps) {
                 />
               </div>
             </div>
+            )}
           </div>
         </div>
       </div>

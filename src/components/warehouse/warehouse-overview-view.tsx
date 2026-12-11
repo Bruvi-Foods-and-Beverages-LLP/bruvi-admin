@@ -24,6 +24,8 @@ import {
   type WarehouseAppointment,
 } from "@/lib/warehouse/use-warehouse";
 import { cn } from "@/lib/utils/cn";
+import { formatCompactStockValue } from "@/lib/utils/formatters";
+import { formatPaise } from "@/lib/utils/money";
 import { WarehouseRecordLink } from "./warehouse-workspace";
 
 function dockStatus(row: WarehouseAppointment) {
@@ -61,12 +63,6 @@ function DockStatusPill({ status }: { status: ReturnType<typeof dockStatus> }) {
   );
 }
 
-const money = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
 const count = new Intl.NumberFormat("en-IN");
 
 export function WarehouseOverviewView({
@@ -76,6 +72,7 @@ export function WarehouseOverviewView({
     useWarehouseDepot(locationId);
   const dashboard = useWarehouseDashboard(site);
   const data = dashboard.data;
+  const stockValueMinor = data?.catalog_value_minor;
   const [directionFilter, setDirectionFilter] = React.useState<
     "all" | "inbound" | "outbound"
   >("all");
@@ -196,14 +193,17 @@ export function WarehouseOverviewView({
 
       {/* 6-Card KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5">
-        <Card className="bg-surface-inverse border-surface-inverse text-text-inverse p-4 sm:col-span-2 lg:col-span-1 flex flex-col justify-between gap-2">
+        <Card className="@container min-w-0 bg-surface-inverse border-surface-inverse text-text-inverse p-4 sm:col-span-2 lg:col-span-1 flex flex-col justify-between gap-2">
           <span className="text-[12px] font-medium text-text-inverse-secondary">
             Stock value
           </span>
-          <span className="text-price-l font-display font-extrabold tracking-[-0.96px] tnum text-white">
-            {data?.catalog_value_minor == null
+          <span
+            className="font-display text-[clamp(1.125rem,16cqi,2rem)] leading-tight font-extrabold tracking-[-0.96px] tnum text-white"
+            title={stockValueMinor == null ? undefined : formatPaise(stockValueMinor)}
+          >
+            {stockValueMinor == null
               ? "—"
-              : money.format(data.catalog_value_minor / 100)}
+              : formatCompactStockValue(stockValueMinor / 100)}
           </span>
           <span className="text-[11px] text-text-inverse-muted">
             {data?.catalog_value_minor == null

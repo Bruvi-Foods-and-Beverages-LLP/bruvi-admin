@@ -14,6 +14,7 @@ import {
   archiveLoyaltyReward,
 } from "@/store/slices/loyalty-slice";
 import type { CatalogReward } from "@/types/loyalty";
+import { ALL_STORES_SCOPE, useStoreScopes } from "@/lib/stores/store-scope";
 
 export function RewardsCatalogue() {
   const dispatch = useAppDispatch();
@@ -25,6 +26,7 @@ export function RewardsCatalogue() {
     rewardSearchQuery,
     isLoading,
   } = useAppSelector((state) => state.loyalty);
+  const { stores, options: storeOptions, overlaps, storesIn } = useStoreScopes();
 
   useEffect(() => {
     dispatch(fetchLoyaltyRewards());
@@ -43,11 +45,9 @@ export function RewardsCatalogue() {
       if (rewardFilterStatus !== "all" && item.status !== rewardFilterStatus) {
         return false;
       }
-      // Store filter (mock check for demo)
-      if (rewardFilterStore !== "all") {
-        if (rewardFilterStore === "lab" && !item.description?.toLowerCase().includes("lab")) {
-          return false;
-        }
+      // Store filter: keep rewards whose store scope covers any store in the chosen scope
+      if (rewardFilterStore !== "all" && !overlaps(item.stores ?? item.available_stores, rewardFilterStore)) {
+        return false;
       }
       // Search query
       if (rewardSearchQuery.trim()) {
@@ -59,7 +59,7 @@ export function RewardsCatalogue() {
       }
       return true;
     });
-  }, [items, rewardFilterType, rewardFilterStatus, rewardFilterStore, rewardSearchQuery]);
+  }, [items, rewardFilterType, rewardFilterStatus, rewardFilterStore, rewardSearchQuery, overlaps]);
 
   const liveCount = useMemo(() => {
     return items.filter((r) => r.status === "LIVE").length;
@@ -135,11 +135,14 @@ export function RewardsCatalogue() {
               onChange={(e) => dispatch(setRewardFilterStore(e.target.value))}
               className="h-full pl-3 pr-7 rounded-[12px] text-[14px] font-bold leading-[20px] text-[#0f2340] font-manrope bg-transparent border-none appearance-none focus:outline-none cursor-pointer"
             >
-              <option value="all">Store: All 12</option>
-              <option value="lab">Store: LAB only (6)</option>
-              <option value="bengaluru">Store: Bengaluru</option>
-              <option value="mumbai">Store: Mumbai</option>
-              <option value="delhi">Store: Delhi NCR</option>
+              <option value="all">Store: All{stores.length ? ` ${stores.length}` : ""}</option>
+              {storeOptions
+                .filter((o) => o.value !== ALL_STORES_SCOPE)
+                .map((o) => (
+                  <option key={o.value} value={o.value}>
+                    Store: {o.label}
+                  </option>
+                ))}
             </select>
             <ChevronDown className="w-4 h-4 text-[#3f4b5e] absolute right-2 pointer-events-none" />
           </div>
@@ -205,9 +208,13 @@ export function RewardsCatalogue() {
               reward.stock_limit < 200;
 
             // Available stores display
+            const scope = reward.stores ?? reward.available_stores;
+            const covered = storesIn(scope).length;
             const availableDisplay =
-              reward.available_stores ||
-              (reward.status === "ARCHIVED" ? "Ended" : "12 of 12 stores");
+              reward.status === "ARCHIVED"
+                ? "Ended"
+                : reward.available_stores ||
+                  (stores.length ? `${covered} of ${stores.length} stores` : scope || "—");
 
             return (
               <div

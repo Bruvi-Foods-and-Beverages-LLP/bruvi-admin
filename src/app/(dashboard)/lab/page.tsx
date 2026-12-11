@@ -55,6 +55,8 @@ export default function LabProductsPage() {
           {/* 4. Batches Table (Figma 474:244490) */}
           <LabBatchesTable
             batches={batches}
+            totalBatches={overview?.totalBatches}
+            backlogIdeasCount={overview?.backlogIdeasCount}
             onPromoteClick={(batch) => setSelectedPromoteBatch(batch)}
           />
         </>

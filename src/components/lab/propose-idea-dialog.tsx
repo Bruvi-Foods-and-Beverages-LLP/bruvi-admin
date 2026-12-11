@@ -14,7 +14,7 @@ export function ProposeIdeaDialog({ isOpen, onClose }: ProposeIdeaDialogProps) {
   const dispatch = useAppDispatch();
   const [title, setTitle] = React.useState("");
   const [proposedBy, setProposedBy] = React.useState("");
-  const [stage, setStage] = React.useState<"IDEA" | "RND">("IDEA");
+  const [stage, setStage] = React.useState<"IDEA" | "RD">("IDEA");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -124,9 +124,9 @@ export function ProposeIdeaDialog({ isOpen, onClose }: ProposeIdeaDialogProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setStage("RND")}
+                onClick={() => setStage("RD")}
                 className={`h-9 px-3 rounded-[12px] border text-label text-center transition-all ${
-                  stage === "RND"
+                  stage === "RD"
                     ? "border-[#1C3A66] bg-[#E8F5FD] text-[#1C3A66] font-bold"
                     : "border-[#dce2ea] bg-white text-[#55647A] hover:bg-[#f5f7fa]"
                 }`}

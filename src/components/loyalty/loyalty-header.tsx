@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import { LoyaltyApi } from "@/lib/api/loyalty";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
   setActiveTab,
@@ -31,8 +32,19 @@ export function LoyaltyHeader() {
     { key: "transactions", label: "Transactions" },
   ];
 
-  const handleExportReport = () => {
-    window.open("/api/proxy/admin/loyalty/export.csv", "_blank");
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleExportReport = async () => {
+    setIsExporting(true);
+    setExportError(null);
+    try {
+      await LoyaltyApi.downloadLedgerCsv();
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Could not export the points ledger");
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const isCreatingOrEditingReward = activeTab === "rewards" && isCreateRewardOpen;
@@ -112,8 +124,9 @@ export function LoyaltyHeader() {
             <>
               <button
                 type="button"
-                onClick={handleExportReport}
-                className="h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] hover:bg-gray-50 transition-colors flex items-center justify-center cursor-pointer shadow-2xs whitespace-nowrap"
+                disabled
+                title="Rule change history isn't recorded yet"
+                className="h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] transition-colors flex items-center justify-center shadow-2xs whitespace-nowrap cursor-not-allowed opacity-60"
               >
                 View change log
               </button>
@@ -130,7 +143,8 @@ export function LoyaltyHeader() {
               <button
                 type="button"
                 onClick={handleExportReport}
-                className="h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] hover:bg-gray-50 transition-colors flex items-center justify-center cursor-pointer shadow-2xs whitespace-nowrap"
+                disabled={isExporting}
+                className="disabled:cursor-wait disabled:opacity-60 h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] hover:bg-gray-50 transition-colors flex items-center justify-center cursor-pointer shadow-2xs whitespace-nowrap"
               >
                 Export
               </button>
@@ -164,7 +178,8 @@ export function LoyaltyHeader() {
               <button
                 type="button"
                 onClick={handleExportReport}
-                className="h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] hover:bg-gray-50 transition-colors flex items-center justify-center cursor-pointer shadow-2xs whitespace-nowrap"
+                disabled={isExporting}
+                className="disabled:cursor-wait disabled:opacity-60 h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] hover:bg-gray-50 transition-colors flex items-center justify-center cursor-pointer shadow-2xs whitespace-nowrap"
               >
                 Export CSV
               </button>
@@ -181,7 +196,8 @@ export function LoyaltyHeader() {
               <button
                 type="button"
                 onClick={handleExportReport}
-                className="h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] hover:bg-gray-50 transition-colors flex items-center justify-center cursor-pointer shadow-2xs whitespace-nowrap"
+                disabled={isExporting}
+                className="disabled:cursor-wait disabled:opacity-60 h-9 px-[17.5px] rounded-[12px] bg-white border-[1.5px] border-[#bcc6d3] text-label text-[#0f2340] hover:bg-gray-50 transition-colors flex items-center justify-center cursor-pointer shadow-2xs whitespace-nowrap"
               >
                 Export report
               </button>
@@ -196,6 +212,12 @@ export function LoyaltyHeader() {
           )}
         </div>
       </div>
+
+      {exportError && (
+        <div role="alert" className="p-3 rounded-[12px] bg-[#FEE2E2] border border-[#FCA5A5] text-[13px] font-bold text-[#B91C1C]">
+          {exportError}
+        </div>
+      )}
 
       {/* 2. Navigation Tabs (Figma 474:245977, 474:246361, 474:246770, 474:247466, 474:247811) */}
       <div className="flex flex-row gap-6 w-full h-[37px] border-b border-[#dce2ea] overflow-x-auto scrollbar-none">

@@ -20,6 +20,7 @@ import {
   fetchLoyaltyRewards,
 } from "@/store/slices/loyalty-slice";
 import { CatalogApi } from "@/lib/api/catalog";
+import { ALL_STORES_SCOPE, useStoreScopes } from "@/lib/stores/store-scope";
 import type { CatalogProduct } from "@/types/catalog";
 import type {
   RewardCategoryColor,
@@ -54,7 +55,8 @@ export function CreateRewardWorkspace() {
   const [selectedTiers, setSelectedTiers] = useState<string[]>(["GOLD", "PLATINUM"]);
   const [selectedChannels, setSelectedChannels] = useState<string[]>(["APP", "COUNTER"]);
   const [redemptionLimit, setRedemptionLimit] = useState("1 per member per week");
-  const [selectedStores, setSelectedStores] = useState("All 12 stores");
+  const [selectedStores, setSelectedStores] = useState(ALL_STORES_SCOPE);
+  const { options: storeOptions } = useStoreScopes();
   const [linkedProductId, setLinkedProductId] = useState<string | null>(null);
   const [linkedProductName, setLinkedProductName] = useState("Salted Cream Cold Brew");
   const [linkedProductPrice, setLinkedProductPrice] = useState(260);
@@ -609,12 +611,7 @@ export function CreateRewardWorkspace() {
 
                 {isStoreDropdownOpen && (
                   <div className="absolute top-[76px] left-0 w-full bg-white border border-[#dce2ea] rounded-xl shadow-lg z-50 p-1 flex flex-col gap-0.5">
-                    {[
-                      "All 12 stores",
-                      "Indiranagar LAB only",
-                      "Bangalore stores (8)",
-                      "Mumbai stores (4)",
-                    ].map((st) => (
+                    {storeOptions.map(({ value: st, label }) => (
                       <button
                         key={st}
                         type="button"
@@ -626,7 +623,7 @@ export function CreateRewardWorkspace() {
                           selectedStores === st ? "font-bold text-[#1c3a66] bg-blue-50" : "text-[#0f2340]"
                         }`}
                       >
-                        {st}
+                        {label}
                       </button>
                     ))}
                   </div>
@@ -639,9 +636,9 @@ export function CreateRewardWorkspace() {
         {/* Footer Action Bar (Figma 474:247221, 718×61px, bg-[#f6f8fb]) */}
         <div className="w-full h-[61px] bg-[#f6f8fb] border-t border-[#dce2ea] px-6 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+            <div className="w-2 h-2 rounded-full bg-amber-500" />
             <span className="text-[14px] text-[#3f4b5e] font-normal font-sans">
-              Unsaved changes · draft autosaved just now
+              {editingReward ? "Editing a saved reward · changes apply when you save" : "New reward · not saved yet"}
             </span>
             <button
               type="button"

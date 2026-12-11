@@ -13,7 +13,7 @@ import {
 } from "@/components/inventory/inventory-header-and-tabs";
 import { isOperationalStock, money, useStock, useStockLocations, useOperations } from "@/lib/inventory/stock-forms";
 import { cn } from "@/lib/utils/cn";
-import { formatDateTime } from "@/lib/utils/formatters";
+import { formatCompactStockValue, formatDateTime } from "@/lib/utils/formatters";
 
 type StatusFilter = "all" | "below-par" | "out" | "uninitialized";
 const STATUS_LABELS = { ok: "OK", low: "Low", out: "Out", uninitialized: "Awaiting stock" };
@@ -45,6 +45,9 @@ export function StoreStockView({ initialStoreId }: { initialStoreId?: string }) 
   const offset = 25 * (Math.min(page, lastPage) - 1);
   const busy = loading || (!!location && stock.isPending);
   const failure = error || stock.error;
+  const stockValue = busy || failure || !recordedStock.length
+    ? null
+    : recordedStock.reduce((sum, item) => sum + item.on_hand * item.unit_cost_paise / 100, 0);
   return (
     <div className="w-full flex flex-col gap-6 pb-12">
       <InventoryModuleHeader
@@ -133,10 +136,8 @@ export function StoreStockView({ initialStoreId }: { initialStoreId?: string }) 
 
         <span className="text-[14px] font-normal text-text-muted tnum shrink-0">
           Stock value{" "}
-          <strong className="font-extrabold text-text">
-            {busy || failure || !recordedStock.length
-              ? "—"
-              : `₹${money(recordedStock.reduce((sum, i) => sum + i.on_hand * i.unit_cost_paise / 100, 0))}`}
+          <strong className="font-extrabold text-text" title={stockValue === null ? undefined : `₹${money(stockValue)}`}>
+            {stockValue === null ? "—" : formatCompactStockValue(stockValue)}
           </strong>
         </span>
       </div>

@@ -39,16 +39,17 @@ export interface OrderItem {
   image?: string;
 }
 
+/** Customer card on the order detail. Null means the backend did not send it (shown as "—"). */
 export interface CustomerProfile {
   initials: string;
   name: string;
   phone: string;
-  memberSince: string;
-  tier: "Gold" | "Silver" | "Bronze" | "Member";
-  points: string;
-  totalOrders: number;
-  lifetimeSpend: string;
-  note: string;
+  memberSince: string | null;
+  tier: string | null;
+  points: string | null;
+  totalOrders: number | null;
+  lifetimeSpend: string | null;
+  note: string | null;
 }
 
 export interface PaymentGatewayEvent {

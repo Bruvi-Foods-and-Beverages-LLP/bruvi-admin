@@ -14,6 +14,7 @@ import { formatIngredientCost, INGREDIENT_PATH, type IngredientStock, type Ingre
 import { useInventory, useRefreshInventory } from "@/lib/inventory/use-inventory";
 import { InventoryDetailHeader } from "./inventory-header-and-tabs";
 import { InventoryEmptyState, InventoryQueryState } from "./inventory-query-state";
+import { allergenLabel } from "@/lib/inventory/allergens";
 import { stockUnitLabel } from "@/lib/inventory/stock-units";
 import { IngredientCostDrawer, IngredientRuleDrawer } from "./ingredients/ingredient-settings-drawers";
 import { IngredientHistoryPanel, IngredientStockPanel, IngredientSupplyPanel, IngredientUsagePanel } from "./ingredients/ingredient-workspace-tables";
@@ -76,7 +77,7 @@ function IngredientWorkspaceView({ data, store }: { data: IngredientWorkspace; s
     ["Default reorder point", ingredient.reorder_level],
     ["Waste allowance", ingredient.default_waste_percent == null ? null : `${ingredient.default_waste_percent}%`],
     ["Density", ingredient.density_g_per_ml == null ? null : `${ingredient.density_g_per_ml} g/ml`],
-    ["Allergen", ingredient.is_allergen ? ingredient.allergen_type : "None"],
+    ["Allergen", ingredient.is_allergen ? allergenLabel(ingredient.allergen_type) : "None"],
   ] as const;
 
   return (

@@ -8,192 +8,92 @@ import {
   updateLoyaltyRule,
   createLoyaltyRule,
 } from "@/store/slices/loyalty-slice";
+import { ALL_STORES_SCOPE, useStoreScopes } from "@/lib/stores/store-scope";
 import type { LoyaltyRule } from "@/types/loyalty";
+
+const ALL_CHANNELS = ["App", "Counter", "Kiosk", "Dine-in QR", "Delivery"];
+const ALL_STORES = ALL_STORES_SCOPE;
+
+interface RuleForm {
+  name: string;
+  rateValue: number;
+  appliesTo: string;
+  startsAt: string;
+  endsAt: string;
+  channels: string[];
+  stores: string;
+  stackWithTier: boolean;
+  isActive: boolean;
+}
+
+/** Starting point for a brand-new rule: nothing pre-filled that the user did not choose. */
+const blankForm = (): RuleForm => ({
+  name: "New earn rule",
+  rateValue: 2,
+  appliesTo: "",
+  startsAt: new Date().toISOString().slice(0, 10),
+  endsAt: "",
+  channels: [...ALL_CHANNELS],
+  stores: ALL_STORES,
+  stackWithTier: false,
+  isActive: true,
+});
+
+const formFromRule = (rule: LoyaltyRule): RuleForm => ({
+  name: rule.name,
+  rateValue: rule.rate_value,
+  appliesTo: rule.conditions?.applies_to ?? "",
+  startsAt: rule.conditions?.starts_at ?? "",
+  endsAt: rule.conditions?.ends_at ?? "",
+  channels: rule.conditions?.channels ?? [...ALL_CHANNELS],
+  stores: rule.conditions?.stores ?? ALL_STORES,
+  stackWithTier: rule.conditions?.stack_with_tier ?? false,
+  isActive: rule.is_active,
+});
 
 export function LoyaltyRules() {
   const dispatch = useAppDispatch();
   const { earnRules, burnRules, isLoading } = useAppSelector((state) => state.loyalty);
 
-  // Exact 6 default rules matching Figma node 474:246374 specifications
-  const defaultEarnRules: LoyaltyRule[] = useMemo(
-    () => [
-      {
-        id: "rule_base_spend",
-        name: "Base earn",
-        description: "Earn 1 pt per ₹20 net spend on all orders",
-        rule_type: "BASE_EARN",
-        category: "EARN",
-        rate_value: 1.0,
-        is_active: true,
-        conditions: {
-          applies_to: "All members · net spend",
-          channels: ["App", "Counter", "Kiosk", "Dine-in QR", "Delivery"],
-          stores: "All stores",
-        },
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: "rule_tier_gold",
-        name: "Gold tier multiplier",
-        description: "1.25× multiplier on app orders (6.25 pts / ₹100)",
-        rule_type: "TIER_MULTIPLIER",
-        category: "TIER",
-        rate_value: 1.25,
-        is_active: true,
-        conditions: {
-          applies_to: "Gold · app only",
-          channels: ["App"],
-          stores: "All stores",
-        },
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: "rule_tier_platinum",
-        name: "Platinum tier multiplier",
-        description: "1.5× multiplier on app orders (7.5 pts / ₹100)",
-        rule_type: "TIER_MULTIPLIER",
-        category: "TIER",
-        rate_value: 1.5,
-        is_active: true,
-        conditions: {
-          applies_to: "Platinum · app only",
-          channels: ["App"],
-          stores: "All stores",
-        },
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: "rule_lab_promo",
-        name: "Double points on LAB items",
-        description: "Double points on all limited-run LAB items",
-        rule_type: "CATEGORY_PROMO",
-        category: "EARN",
-        rate_value: 2.0,
-        is_active: true,
-        conditions: {
-          applies_to: "LAB · 26 Sep – 10 Oct",
-          starts_at: "2026-09-26",
-          ends_at: "2026-10-10",
-          channels: ["App", "Counter", "Kiosk", "Dine-in QR"],
-          stores: "6 LAB stores",
-          stores_summary:
-            "Indiranagar, Koramangala, Bandra, Lower Parel, Cyber Hub, Connaught Place",
-          stack_with_tier: true,
-          is_promo: true,
-        },
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: "rule_birthday",
-        name: "Birthday bonus",
-        description: "Free drink voucher + 200 bonus points on birthday month",
-        rule_type: "BONUS_EVENT",
-        category: "BONUS",
-        rate_value: 200,
-        is_active: true,
-        conditions: {
-          applies_to: "Birthday month · 1×/yr",
-          channels: ["App"],
-          stores: "All stores",
-        },
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: "rule_referral",
-        name: "Referral bonus",
-        description: "Earn 300 pts when referred friend completes first order",
-        rule_type: "BONUS_EVENT",
-        category: "BONUS",
-        rate_value: 300,
-        is_active: true,
-        conditions: {
-          applies_to: "Referrer · 1st order",
-          channels: ["App"],
-          stores: "All stores",
-        },
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ],
-    [],
-  );
+  const rules = earnRules;
+  const { options: storeOptions, storesIn } = useStoreScopes();
 
-  const rules = earnRules.length > 0 ? earnRules : defaultEarnRules;
-
-  // Selected rule for right-panel editing
-  const [selectedRuleId, setSelectedRuleId] = useState<string>("rule_lab_promo");
+  // Selected rule for right-panel editing (first rule once loaded)
+  const [selectedRuleId, setSelectedRuleId] = useState<string>("");
   const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
 
   // Form state for right side panel
-  const [formData, setFormData] = useState({
-    name: "Double points on LAB",
-    rateValue: 2.0,
-    appliesTo: "LAB category",
-    startsAt: "2026-09-26",
-    endsAt: "2026-10-10",
-    channels: ["App", "Counter", "Kiosk", "Dine-in QR"],
-    stores: "6 LAB stores",
-    storesSummary: "Indiranagar, Koramangala, Bandra, Lower Parel, Cyber Hub, Connaught Place",
-    stackWithTier: true,
-    isActive: true,
-  });
+  const [formData, setFormData] = useState<RuleForm>(blankForm);
 
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
-
-  // Burn rules state
-  const [burnRulesState, setBurnRulesState] = useState({
-    pointValue: "1 pt ≈ ₹0.10",
-    minRedeem: "120 pts (Extra shot)",
-    maxRewards: "Max 2",
-    earnOnRedeemed: "No",
-  });
-  const [isEditingBurnRules, setIsEditingBurnRules] = useState(false);
 
   useEffect(() => {
     dispatch(fetchLoyaltyRules());
   }, [dispatch]);
 
+  // Select the first rule once rules arrive (or after the selected one disappears).
+  useEffect(() => {
+    if (isCreatingNew || rules.length === 0) return;
+    if (!rules.some((r) => r.id === selectedRuleId)) setSelectedRuleId(rules[0].id);
+  }, [rules, selectedRuleId, isCreatingNew]);
+
+  /** The store names a selection covers, shown under the select and saved with the rule. */
+  const storesSummaryFor = (selection: string): string =>
+    storesIn(selection)
+      .map((st) => st.name)
+      .join(", ");
+
   // Load selected rule into form
   useEffect(() => {
     if (isCreatingNew) {
-      setFormData({
-        name: "New earn rule",
-        rateValue: 2.0,
-        appliesTo: "LAB category",
-        startsAt: "2026-10-01",
-        endsAt: "2026-10-31",
-        channels: ["App"],
-        stores: "All stores",
-        storesSummary: "All 12 Bruvi coffee stores nationwide",
-        stackWithTier: false,
-        isActive: true,
-      });
+      setFormData(blankForm());
       setIsDirty(false);
       return;
     }
-
     const current = rules.find((r) => r.id === selectedRuleId);
     if (current) {
-      setFormData({
-        name: current.name,
-        rateValue: current.rate_value,
-        appliesTo: current.conditions?.applies_to || "LAB category",
-        startsAt: current.conditions?.starts_at || "2026-09-26",
-        endsAt: current.conditions?.ends_at || "2026-10-10",
-        channels: current.conditions?.channels || ["App", "Counter", "Kiosk", "Dine-in QR"],
-        stores: current.conditions?.stores || "6 LAB stores",
-        storesSummary:
-          current.conditions?.stores_summary ||
-          "Indiranagar, Koramangala, Bandra, Lower Parel, Cyber Hub, Connaught Place",
-        stackWithTier: current.conditions?.stack_with_tier ?? true,
-        isActive: current.is_active,
-      });
+      setFormData(formFromRule(current));
       setIsDirty(false);
     }
   }, [selectedRuleId, isCreatingNew, rules]);
@@ -228,7 +128,7 @@ export function LoyaltyRules() {
         ends_at: formData.endsAt,
         channels: formData.channels,
         stores: formData.stores,
-        stores_summary: formData.storesSummary,
+        stores_summary: storesSummaryFor(formData.stores),
         stack_with_tier: formData.stackWithTier,
         is_promo: formData.name.toLowerCase().includes("lab") || formData.name.toLowerCase().includes("promo"),
       };
@@ -271,30 +171,17 @@ export function LoyaltyRules() {
   const handleCancelEdit = () => {
     if (isCreatingNew) {
       setIsCreatingNew(false);
-      setSelectedRuleId("rule_lab_promo");
+      setSelectedRuleId(rules[0]?.id ?? "");
     } else {
       const current = rules.find((r) => r.id === selectedRuleId);
-      if (current) {
-        setFormData({
-          name: current.name,
-          rateValue: current.rate_value,
-          appliesTo: current.conditions?.applies_to || "LAB category",
-          startsAt: current.conditions?.starts_at || "2026-09-26",
-          endsAt: current.conditions?.ends_at || "2026-10-10",
-          channels: current.conditions?.channels || ["App", "Counter", "Kiosk", "Dine-in QR"],
-          stores: current.conditions?.stores || "6 LAB stores",
-          storesSummary:
-            current.conditions?.stores_summary ||
-            "Indiranagar, Koramangala, Bandra, Lower Parel, Cyber Hub, Connaught Place",
-          stackWithTier: current.conditions?.stack_with_tier ?? true,
-          isActive: current.is_active,
-        });
-      }
+      if (current) setFormData(formFromRule(current));
       setIsDirty(false);
     }
   };
 
-  const allAvailableChannels = ["App", "Counter", "Kiosk", "Dine-in QR", "Delivery"];
+  const allAvailableChannels = ALL_CHANNELS;
+  const storesSummary = storesSummaryFor(formData.stores);
+  const hasSavedStoreOption = storeOptions.some((o) => o.value === formData.stores);
 
   return (
     <div className="w-full flex flex-col lg:flex-row gap-4 items-start justify-start">
@@ -333,41 +220,32 @@ export function LoyaltyRules() {
 
           {/* Table Rows (6 rows, each 48px, Figma 474:246385 - 474:246423) */}
           <div className="flex flex-col divide-y divide-[#dce2ea]">
+            {rules.length === 0 && (
+              <div className="px-5 py-10 flex flex-col items-center gap-1 text-center">
+                <span className="text-[14px] font-bold text-[#0f2340] font-manrope">
+                  {isLoading ? "Loading earn rules…" : "No earn rules yet"}
+                </span>
+                {!isLoading && (
+                  <span className="text-[12px] font-medium text-[#3f4b5e] font-manrope">
+                    Add the first rule to start awarding points.
+                  </span>
+                )}
+              </div>
+            )}
             {rules.map((rule) => {
               const isSelected = !isCreatingNew && selectedRuleId === rule.id;
               const isPromo =
-                rule.conditions?.is_promo ||
-                rule.id === "rule_lab_promo" ||
-                rule.name.toLowerCase().includes("promo");
+                rule.conditions?.is_promo || rule.rule_type === "CATEGORY_PROMO";
 
-              // Format earn column
-              let earnDisplay = `${rule.rate_value}×`;
-              if (rule.rule_type === "BASE_EARN" || rule.id === "rule_base_spend") {
-                earnDisplay = "1 pt / ₹20";
-              } else if (rule.rule_type === "BONUS_EVENT" || rule.category === "BONUS") {
-                earnDisplay = `+${rule.rate_value} pts`;
-              } else if (rule.rate_value % 1 === 0) {
-                earnDisplay = `${rule.rate_value}×`;
-              } else {
-                earnDisplay = `${rule.rate_value}×`;
-              }
+              // Earn column. Base earn is per ₹20 of net spend (backend POINTS_PER_RUPEE_STEP).
+              const earnDisplay =
+                rule.rule_type === "BASE_EARN"
+                  ? `${rule.rate_value} pt / ₹20`
+                  : rule.rule_type === "BONUS_EVENT" || rule.category === "BONUS"
+                    ? `+${rule.rate_value} pts`
+                    : `${rule.rate_value}×`;
 
-              // Format applies to
-              const appliesToDisplay =
-                rule.conditions?.applies_to ||
-                (rule.id === "rule_base_spend"
-                  ? "All members · net spend"
-                  : rule.id === "rule_tier_gold"
-                    ? "Gold · app only"
-                    : rule.id === "rule_tier_platinum"
-                      ? "Platinum · app only"
-                      : rule.id === "rule_lab_promo"
-                        ? "LAB · 26 Sep – 10 Oct"
-                        : rule.id === "rule_birthday"
-                          ? "Birthday month · 1×/yr"
-                          : rule.id === "rule_referral"
-                            ? "Referrer · 1st order"
-                            : "All orders");
+              const appliesToDisplay = rule.conditions?.applies_to || "All orders";
 
               return (
                 <div
@@ -431,13 +309,6 @@ export function LoyaltyRules() {
               <h3 className="text-[18px] font-extrabold leading-[26px] text-[#0f2340] font-manrope">
                 Burn rules
               </h3>
-              <button
-                type="button"
-                onClick={() => setIsEditingBurnRules(!isEditingBurnRules)}
-                className="text-[14px] font-bold leading-[20px] text-[#1c3a66] hover:underline cursor-pointer font-manrope transition-colors"
-              >
-                {isEditingBurnRules ? "Done" : "Edit"}
-              </button>
             </div>
 
             {/* Key-Value Rows */}
@@ -446,7 +317,7 @@ export function LoyaltyRules() {
               <div className="py-2 flex items-center justify-between text-[14px] font-manrope">
                 <span className="text-[#3f4b5e] font-normal leading-[20px]">Point value</span>
                 <span className="text-[#0f2340] font-bold leading-[20px]">
-                  {burnRulesState.pointValue}
+                  {burnRules ? `1 pt ≈ ₹${burnRules.pointValueInr}` : "—"}
                 </span>
               </div>
               {/* Row 2 */}
@@ -455,7 +326,7 @@ export function LoyaltyRules() {
                   Minimum to redeem
                 </span>
                 <span className="text-[#0f2340] font-bold leading-[20px]">
-                  {burnRulesState.minRedeem}
+                  {burnRules ? `${burnRules.minRedeemPoints} pts` : "—"}
                 </span>
               </div>
               {/* Row 3 */}
@@ -464,7 +335,7 @@ export function LoyaltyRules() {
                   Rewards per order
                 </span>
                 <span className="text-[#0f2340] font-bold leading-[20px]">
-                  {burnRulesState.maxRewards}
+                  {burnRules ? `Max ${burnRules.maxRewardsPerOrder}` : "—"}
                 </span>
               </div>
               {/* Row 4 */}
@@ -473,7 +344,7 @@ export function LoyaltyRules() {
                   Earn on redeemed items
                 </span>
                 <span className="text-[#0f2340] font-bold leading-[20px]">
-                  {burnRulesState.earnOnRedeemed}
+                  No
                 </span>
               </div>
             </div>
@@ -495,7 +366,9 @@ export function LoyaltyRules() {
               </div>
               <div className="flex flex-col">
                 <span className="text-[14px] font-bold leading-[20px] text-[#0f2340] font-manrope">
-                  Points expire 12 months after earning
+                  {burnRules
+                    ? `Points expire ${burnRules.pointsExpiryMonths} month${burnRules.pointsExpiryMonths === 1 ? "" : "s"} after earning`
+                    : "Points expiry"}
                 </span>
                 <span className="text-[12px] font-medium leading-[16px] text-[#3f4b5e] font-manrope mt-0.5">
                   Oldest points first · reminders 30 & 7 days before
@@ -509,15 +382,14 @@ export function LoyaltyRules() {
                 No points earned on
               </span>
               <div className="flex flex-wrap gap-2">
-                <span className="h-6 px-[13px] py-[1px] rounded-[12px] border border-[#bcc6d3] text-[12px] font-bold text-[#0f2340] font-manrope bg-white flex items-center">
-                  Taxes (GST)
-                </span>
-                <span className="h-6 px-[13px] py-[1px] rounded-[12px] border border-[#bcc6d3] text-[12px] font-bold text-[#0f2340] font-manrope bg-white flex items-center">
-                  Wallet top-ups
-                </span>
-                <span className="h-6 px-[13px] py-[1px] rounded-[12px] border border-[#bcc6d3] text-[12px] font-bold text-[#0f2340] font-manrope bg-white flex items-center">
-                  Gift cards
-                </span>
+                {(burnRules?.exclusions ?? []).map((label) => (
+                  <span
+                    key={label}
+                    className="h-6 px-[13px] py-[1px] rounded-[12px] border border-[#bcc6d3] text-[12px] font-bold text-[#0f2340] font-manrope bg-white flex items-center"
+                  >
+                    {label}
+                  </span>
+                ))}
               </div>
             </div>
           </div>
@@ -691,16 +563,19 @@ export function LoyaltyRules() {
                 }}
                 className="w-full h-full pl-4 pr-10 rounded-[12px] text-[16px] font-normal text-[#0f2340] font-manrope bg-transparent border-none appearance-none focus:outline-none cursor-pointer"
               >
-                <option value="6 LAB stores">6 LAB stores</option>
-                <option value="All stores">All 12 stores</option>
-                <option value="Bengaluru stores">Bengaluru stores only</option>
-                <option value="Mumbai stores">Mumbai stores only</option>
-                <option value="Delhi NCR stores">Delhi NCR stores only</option>
+                {!hasSavedStoreOption && formData.stores && (
+                  <option value={formData.stores}>{formData.stores}</option>
+                )}
+                {storeOptions.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="w-4 h-4 text-[#3f4b5e] absolute right-4 pointer-events-none" />
             </div>
             <p className="text-[12px] font-medium leading-[16px] text-[#3f4b5e] font-manrope mt-1">
-              {formData.storesSummary}
+              {storesSummary || "\u00a0"}
             </p>
           </div>
 
@@ -711,7 +586,7 @@ export function LoyaltyRules() {
                 Stack with tier multiplier
               </span>
               <span className="text-[12px] font-medium leading-[16px] text-[#3f4b5e] font-manrope">
-                App orders: Gold 2.5×, Platinum 3× on LAB
+                Also apply the member&apos;s tier multiplier on app orders
               </span>
             </div>
             <button

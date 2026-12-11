@@ -4,73 +4,36 @@ import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { LabBatchItem } from "@/types/lab";
+import { InventoryEmptyState } from "@/components/inventory/inventory-query-state";
+import {
+  LAB_IMAGE_FALLBACK,
+  formatCount,
+  formatLabPrice,
+  formatPct,
+  formatRating,
+  labStatusStyle,
+  resolveLabImage,
+} from "@/lib/lab/format";
 
 interface LabBatchesTableProps {
   batches: LabBatchItem[];
+  /** Every numbered batch on record (the table may show a subset). */
+  totalBatches?: number;
+  backlogIdeasCount?: number;
   onPromoteClick?: (batch: LabBatchItem) => void;
 }
 
-export function LabBatchesTable({ batches }: LabBatchesTableProps) {
-  // Demo or real batches matching Figma 474:244485
-  const displayBatches = [
-    {
-      id: "b69eb5b2-ec1f-42af-92d8-af0d3f79d1ec",
-      batchNumber: "07",
-      name: "Yuzu Matcha Tonic",
-      code: "LAB-07 · ₹260",
-      image: "/images/bruvi_lab_tonic.png",
-      status: "LIVE",
-      statusLabel: "Live · 8 days left",
-      statusDot: "#1F7A4D",
-      statusBg: "#E3F4EA",
-      statusColor: "#1F7A4D",
-      window: "26 Sep – 10 Oct",
-      stores: "6",
-      sold: "2,340",
-      rating: "★ 4.5",
-      buyAgain: "61%",
-      buyAgainIsHigh: true,
-      margin: "71%",
-    },
-    {
-      id: "52a0fbd5-ed16-4ae2-83b5-517bcdee009b",
-      batchNumber: "06",
-      name: "Black Sesame Bạc Xỉu",
-      code: "LAB-06 · ₹240",
-      image: "/images/menu/bac_xiu.jpg",
-      status: "ENDED",
-      statusLabel: "Ended 24 Sep",
-      statusDot: "#55647A",
-      statusBg: "#F5F7FA",
-      statusColor: "#3F4B5E",
-      window: "10 – 24 Sep",
-      stores: "8",
-      sold: "1,980",
-      rating: "★ 4.2",
-      buyAgain: "48%",
-      buyAgainIsHigh: false,
-      margin: "66%",
-    },
-    {
-      id: "batch_08",
-      batchNumber: "08",
-      name: "Pandan Coconut Cold Brew",
-      code: "LAB-08 · ₹280",
-      image: "/images/menu/matcha_latte.jpg",
-      status: "DEV",
-      statusLabel: "In development",
-      statusDot: "#22629E",
-      statusBg: "#E4F0FA",
-      statusColor: "#22629E",
-      window: "Pilot 12 – 26 Oct",
-      stores: "2",
-      sold: "—",
-      rating: "—",
-      buyAgain: "—",
-      buyAgainIsHigh: false,
-      margin: "74% est.",
-    },
-  ];
+/** Batches table (Figma 474:244485), rendered from GET /admin/lab/overview. */
+export function LabBatchesTable({ batches, totalBatches, backlogIdeasCount }: LabBatchesTableProps) {
+  const total = totalBatches ?? batches.length;
+  const footer = [
+    `Showing ${batches.length} of ${total} numbered batch${total === 1 ? "" : "es"}`,
+    backlogIdeasCount !== undefined
+      ? `${backlogIdeasCount} idea${backlogIdeasCount === 1 ? "" : "s"} in backlog`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="w-full rounded-[16px] border border-[#DCE2EA] bg-white overflow-hidden shadow-2xs flex flex-col">
@@ -88,7 +51,19 @@ export function LabBatchesTable({ batches }: LabBatchesTableProps) {
 
       {/* Table Rows (Figma 474:244495, 474:244511, 474:244527) */}
       <div className="divide-y divide-[#DCE2EA] flex flex-col">
-        {displayBatches.map((item) => (
+        {batches.length === 0 && (
+          <InventoryEmptyState
+            icon="flask"
+            title="No Lab batches yet"
+            description="Numbered batches appear here once you create one and schedule its pilot."
+            actionLabel="New Lab product"
+            actionHref="/lab/new"
+          />
+        )}
+        {batches.map((item) => {
+          const style = labStatusStyle(item.status);
+          const buyAgainIsHigh = (item.wouldBuyAgainPct ?? 0) >= 60;
+          return (
           <Link
             key={item.id}
             href={`/lab/${item.id}`}
@@ -98,13 +73,13 @@ export function LabBatchesTable({ batches }: LabBatchesTableProps) {
             <div className="flex-1 min-w-[260px] flex items-center gap-3 overflow-hidden">
               <div className="h-10 w-10 rounded-[8px] bg-[#F5F7FA] border border-[#DCE2EA] overflow-hidden shrink-0 flex items-center justify-center">
                 <Image
-                  src={item.image}
+                  src={resolveLabImage(item.imagePath)}
                   alt={item.name}
                   width={40}
                   height={40}
                   className="object-cover w-full h-full"
                   onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = "/images/menu/matcha_latte.jpg";
+                    (e.currentTarget as HTMLImageElement).src = LAB_IMAGE_FALLBACK;
                   }}
                 />
               </div>
@@ -113,7 +88,7 @@ export function LabBatchesTable({ batches }: LabBatchesTableProps) {
                   Batch {item.batchNumber} · {item.name}
                 </span>
                 <span className="text-caption font-medium text-[#3F4B5E]">
-                  {item.code}
+                  {`LAB-${item.batchNumber} · ${formatLabPrice(item.pricePaise)}`}
                 </span>
               </div>
             </div>
@@ -122,11 +97,11 @@ export function LabBatchesTable({ batches }: LabBatchesTableProps) {
             <div className="w-[140px] shrink-0">
               <span
                 className="h-6 px-2.5 rounded-[12px] inline-flex items-center gap-1.5 text-caption font-bold whitespace-nowrap"
-                style={{ backgroundColor: item.statusBg, color: item.statusColor }}
+                style={{ backgroundColor: style.bg, color: style.color }}
               >
                 <span
                   className="w-2 h-2 rounded-[4px] shrink-0"
-                  style={{ backgroundColor: item.statusDot }}
+                  style={{ backgroundColor: style.dot }}
                 />
                 <span>{item.statusLabel}</span>
               </span>
@@ -134,45 +109,46 @@ export function LabBatchesTable({ batches }: LabBatchesTableProps) {
 
             {/* Window */}
             <div className="w-[120px] text-body-s font-normal text-[#0F2340] shrink-0 truncate">
-              {item.window}
+              {item.windowLabel}
             </div>
 
             {/* Stores */}
             <div className="w-[64px] text-right text-body-s font-semibold text-[#0F2340] shrink-0">
-              {item.stores}
+              {formatCount(item.storesCount)}
             </div>
 
             {/* Sold */}
             <div className="w-[80px] text-right text-body-s font-semibold text-[#0F2340] shrink-0">
-              {item.sold}
+              {item.cupsSold > 0 ? formatCount(item.cupsSold) : "—"}
             </div>
 
             {/* Rating */}
             <div className="w-[64px] text-right text-body-s font-bold text-[#0F2340] shrink-0">
-              {item.rating}
+              {formatRating(item.rating)}
             </div>
 
             {/* Buy Again */}
             <div
               className={`w-[96px] text-right text-body-s font-bold shrink-0 ${
-                item.buyAgainIsHigh ? "text-[#1F7A4D]" : "text-[#3F4B5E]"
+                buyAgainIsHigh ? "text-[#1F7A4D]" : "text-[#3F4B5E]"
               }`}
             >
-              {item.buyAgain}
+              {formatPct(item.wouldBuyAgainPct)}
             </div>
 
             {/* Margin */}
             <div className="w-[80px] text-right text-body-s font-semibold text-[#0F2340] shrink-0">
-              {item.margin}
+              {formatPct(item.marginPct)}
             </div>
           </Link>
-        ))}
+          );
+        })}
       </div>
 
       {/* Table Footer Row (Figma 474:244543) */}
       <div className="p-[12px_20px] flex items-center justify-between border-t border-[#DCE2EA] bg-white">
         <span className="text-body-s font-normal text-[#3F4B5E]">
-          Showing 3 of 8 numbered batches · 2 ideas in backlog
+          {footer}
         </span>
         <Link
           href="/lab"
