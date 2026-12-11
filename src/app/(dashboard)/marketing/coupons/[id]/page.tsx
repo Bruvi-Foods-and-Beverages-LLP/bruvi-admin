@@ -91,7 +91,7 @@ export default function CouponDetailPage({ params }: { params: Promise<{ id: str
 
   if (notFound) {
     return (
-      <div className="max-w-[1136px] mx-auto py-20 flex flex-col items-center gap-3 text-center font-manrope">
+      <div className="w-full py-20 flex flex-col items-center gap-3 text-center font-manrope">
         <h2 className="text-[20px] font-extrabold text-[#0f2340]">Coupon not found</h2>
         <p className="text-[14px] text-[#55647a]">It may have been archived or the link is wrong.</p>
         <Link href="/marketing" className={primaryBtn + " inline-flex items-center"}>Back to marketing</Link>
@@ -101,7 +101,7 @@ export default function CouponDetailPage({ params }: { params: Promise<{ id: str
 
   if (!coupon || !draft) {
     return (
-      <div className="max-w-[1136px] mx-auto w-full flex flex-col gap-6 animate-pulse">
+      <div className="w-full flex flex-col gap-6 animate-pulse">
         <div className="h-[115px] rounded-[16px] bg-[#ebeff4]" />
         <div className="flex gap-6">
           <div className="h-[649px] w-[712px] rounded-[16px] bg-[#ebeff4]" />

@@ -10,14 +10,28 @@ import {
   DeliveryTabBar,
 } from "@/components/delivery/delivery-header-and-tabs";
 import { ApprovePayoutModal } from "@/components/delivery/approve-payout-modal";
-import { useDeliveryPayoutsVM } from "@/hooks/use-delivery-viewmodel";
+import { FinanceApi, formatPaiseInr } from "@/lib/api/finance";
 import { cn } from "@/lib/utils/cn";
+
+type PayoutRunData = Awaited<ReturnType<typeof FinanceApi.getRiderPayouts>>;
+
+function initials(name: string): string {
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+}
 
 export function RiderPayoutsView() {
   const router = useRouter();
-  const { rows, approved, approvePayoutRun } = useDeliveryPayoutsVM();
   const [storeFilter, setStoreFilter] = React.useState("All");
+  const [data, setData] = React.useState<PayoutRunData | null>(null);
+  const [loading, setLoading] = React.useState(true);
   const [modalOpen, setModalOpen] = React.useState(false);
+  const [approving, setApproving] = React.useState(false);
+  const [generating, setGenerating] = React.useState(false);
   const [toastMsg, setToastMsg] = React.useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -25,14 +39,75 @@ export function RiderPayoutsView() {
     setTimeout(() => setToastMsg(null), 2800);
   };
 
-  const filtered = rows.filter(
-    (r) => storeFilter === "All" || r.store === storeFilter,
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await FinanceApi.getRiderPayouts(storeFilter);
+      setData(res);
+    } catch (err: any) {
+      showToast(err?.message ?? "Failed to load rider payouts");
+    } finally {
+      setLoading(false);
+    }
+  }, [storeFilter]);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  const run = data?.run ?? null;
+  const items = data?.items ?? [];
+  const approved = run?.status === "APPROVED" || run?.status === "PAID";
+
+  const totals = items.reduce(
+    (acc, r) => {
+      acc.drops += r.drops;
+      acc.basePaise += r.basePaise;
+      acc.surgePaise += r.surgePaise;
+      acc.tipsPaise += r.tipsPaise;
+      acc.deductionsPaise += r.deductionsPaise;
+      acc.netPaise += r.netPaise;
+      return acc;
+    },
+    {
+      drops: 0,
+      basePaise: 0,
+      surgePaise: 0,
+      tipsPaise: 0,
+      deductionsPaise: 0,
+      netPaise: 0,
+    },
   );
 
+  const totalBar = Math.max(1, totals.netPaise);
+  const basePct = Math.round((totals.basePaise / totalBar) * 100);
+  const surgePct = Math.round((totals.surgePaise / totalBar) * 100);
+  const tipsPct = Math.max(0, 100 - basePct - surgePct);
+
+  const stores = Array.from(new Set(items.map((i) => i.store))).sort();
+  const weekLabel = run
+    ? `${run.weekStart} – ${run.weekEnd}`
+    : "NO ACTIVE PAYOUT RUN";
+
+  const handleApprove = async () => {
+    if (!run) return;
+    setApproving(true);
+    try {
+      await FinanceApi.approveRiderPayoutRun(run.id);
+      setModalOpen(false);
+      showToast(`Approved ${formatPaiseInr(run.totalPaise)} payout run`);
+      await load();
+    } catch (err: any) {
+      showToast(err?.message ?? "Failed to approve payout run");
+    } finally {
+      setApproving(false);
+    }
+  };
+
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5 pb-10">
+    <div className="w-full flex flex-col gap-5 pb-10">
       <DeliveryModuleHeader
-        overline="BRUVI DELIVERY · PAYOUT WEEK MON 28 SEP – SUN 4 OCT"
+        overline={`BRUVI DELIVERY · PAYOUT WEEK ${weekLabel}`}
         title="Rider payouts"
         actions={
           <>
@@ -40,7 +115,31 @@ export function RiderPayoutsView() {
               type="button"
               variant="workspace"
               size="compact"
-              onClick={() => showToast("Exported weekly rider payout CSV")}
+              disabled={generating}
+              onClick={async () => {
+                setGenerating(true);
+                try {
+                  await FinanceApi.generateRiderPayoutRun();
+                  showToast("Refreshed rider payouts from delivered orders");
+                  await load();
+                } catch (err: any) {
+                  showToast(err?.message ?? "Failed to refresh payout run");
+                } finally {
+                  setGenerating(false);
+                }
+              }}
+              className="px-4"
+            >
+              {generating ? "Refreshing..." : "Refresh from deliveries"}
+            </Button>
+            <Button
+              type="button"
+              variant="workspace"
+              size="compact"
+              onClick={async () => {
+                await FinanceApi.exportRiderPayoutsCsv(storeFilter);
+                showToast("Exported weekly rider payout CSV");
+              }}
               className="px-4"
             >
               Export CSV
@@ -49,7 +148,7 @@ export function RiderPayoutsView() {
               type="button"
               variant="default"
               size="compact"
-              disabled={approved}
+              disabled={!run || approved}
               onClick={() => setModalOpen(true)}
               className="px-4"
             >
@@ -82,22 +181,15 @@ export function RiderPayoutsView() {
               Due this run
             </p>
             <p className="mt-1 text-display-s text-text-inverse tnum">
-              ₹76,400
+              {loading ? "—" : formatPaiseInr(run?.totalPaise ?? totals.netPaise)}
             </p>
             <p className="mt-1 text-caption text-text-inverse-muted tnum">
-              1,842 drops · 34 riders · week to date, Mon 28 Sep – Fri 2 Oct
-              9:41 am
+              {(run?.totalDrops ?? totals.drops).toLocaleString("en-IN")} drops ·{" "}
+              {run?.ridersCount ?? items.length} riders
             </p>
           </div>
 
           <div className="flex items-center gap-4">
-            <div className="text-right">
-              <p className="text-caption text-text-inverse-muted">Next run</p>
-              <p className="text-heading-s text-text-inverse tnum">Mon 5 Oct</p>
-              <p className="text-caption text-text-inverse-muted tnum">
-                Transfers at 11:00 am IST
-              </p>
-            </div>
             <span
               className={cn(
                 "inline-flex items-center rounded-[12px] border px-3 py-1 text-caption-bold",
@@ -106,41 +198,34 @@ export function RiderPayoutsView() {
                   : "border-warning/40 bg-warning/20 text-warning-surface",
               )}
             >
-              {approved ? "Approved" : "Awaiting approval"}
+              {approved ? "Approved" : run ? "Awaiting approval" : "No run"}
             </span>
           </div>
         </div>
 
-        {/* 4-segment payout composition bar */}
-        <div className="mt-5 flex h-2.5 w-full overflow-hidden rounded-[6px] gap-0.5">
-          <div className="h-full w-[58%] bg-accent" />
-          <div className="h-full w-[14%] bg-navy-400" />
-          <div className="h-full w-[14%] bg-navy-600" />
-          <div className="h-full w-[14%] bg-surface-warm" />
+        {/* 3-segment payout composition bar */}
+        <div className="mt-5 flex h-2.5 w-full overflow-hidden rounded-[6px] gap-0.5 bg-navy-600/40">
+          <div className="h-full bg-accent" style={{ width: `${basePct}%` }} />
+          <div className="h-full bg-navy-400" style={{ width: `${surgePct}%` }} />
+          <div className="h-full bg-surface-warm" style={{ width: `${tipsPct}%` }} />
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-3 text-caption sm:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-3 text-caption sm:grid-cols-3">
           <div>
             <p className="text-label-semi text-text-inverse tnum">
-              ● Base · ₹44,120
+              ● Base · {formatPaiseInr(totals.basePaise)}
             </p>
-            <p className="text-text-inverse-muted">₹22 a drop, ×1.5 in rain</p>
+            <p className="text-text-inverse-muted">Per-drop base pay</p>
           </div>
           <div>
             <p className="text-label-semi text-text-inverse tnum">
-              ● Distance · ₹10,480
+              ● Surge &amp; bonuses · {formatPaiseInr(totals.surgePaise)}
             </p>
-            <p className="text-text-inverse-muted">₹6/km beyond 2 km</p>
+            <p className="text-text-inverse-muted">Streak &amp; peak incentives</p>
           </div>
           <div>
             <p className="text-label-semi text-text-inverse tnum">
-              ● Incentives · ₹10,560
-            </p>
-            <p className="text-text-inverse-muted">Streak & peak bonuses</p>
-          </div>
-          <div>
-            <p className="text-label-semi text-text-inverse tnum">
-              ● Tips · ₹11,240
+              ● Tips · {formatPaiseInr(totals.tipsPaise)}
             </p>
             <p className="text-text-inverse-muted">BRUVI keeps ₹0</p>
           </div>
@@ -153,7 +238,7 @@ export function RiderPayoutsView() {
           <div>
             <h2 className="text-title text-text">Per-rider payout</h2>
             <p className="mt-0.5 text-caption text-text-secondary">
-              Top 10 of 34 riders by total due · tips sit outside BRUVI’s books
+              {items.length} riders · tips sit outside BRUVI’s books
             </p>
           </div>
 
@@ -164,16 +249,12 @@ export function RiderPayoutsView() {
               className="h-9 cursor-pointer rounded-[12px] border border-border-input bg-surface px-3 text-caption-bold text-text outline-none"
             >
               <option value="All">Store: All</option>
-              <option value="Indiranagar">Indiranagar</option>
-              <option value="MG Road">MG Road</option>
-              <option value="HSR Layout">HSR Layout</option>
-              <option value="Whitefield">Whitefield</option>
-              <option value="Jayanagar">Jayanagar</option>
+              {stores.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
             </select>
-
-            <span className="inline-flex h-9 items-center rounded-[12px] border border-border-input bg-surface px-3 text-caption-bold text-text">
-              Sort: Total due
-            </span>
           </div>
         </div>
 
@@ -191,10 +272,7 @@ export function RiderPayoutsView() {
                   BASE
                 </th>
                 <th className="px-3 py-2.5 text-right text-overline uppercase text-text-muted">
-                  DISTANCE
-                </th>
-                <th className="px-3 py-2.5 text-right text-overline uppercase text-text-muted">
-                  INCENTIVES
+                  SURGE
                 </th>
                 <th className="bg-surface-warm px-4 py-2.5 text-right text-overline uppercase text-category-coffee">
                   TIPS · 100% TO RIDER
@@ -208,22 +286,35 @@ export function RiderPayoutsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((row) => (
+              {items.length === 0 && !loading && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-8 text-center text-caption text-text-muted"
+                  >
+                    No rider payout lines for this period.
+                  </td>
+                </tr>
+              )}
+              {items.map((row) => (
                 <tr
                   key={row.id}
-                  onClick={() => router.push("/delivery/riders/rdr-imran")}
+                  onClick={() =>
+                    router.push(`/delivery/riders/${encodeURIComponent(row.riderId)}`)
+                  }
                   className="cursor-pointer hover:bg-background-subtle/40"
                 >
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-brand text-caption-bold text-primary">
-                        {row.initials}
+                        {initials(row.riderName)}
                       </span>
                       <div>
-                        <p className="text-label-semi text-text">{row.name}</p>
+                        <p className="text-label-semi text-text">
+                          {row.riderName}
+                        </p>
                         <p className="text-caption text-text-muted tnum">
-                          {row.store} · {row.rating} ★
-                          {row.note ? ` · ${row.note}` : ""}
+                          {row.store} · {row.upiVpa}
                         </p>
                       </div>
                     </div>
@@ -232,27 +323,22 @@ export function RiderPayoutsView() {
                     {row.drops}
                   </td>
                   <td className="px-3 py-3 text-right text-label-semi text-text tnum">
-                    ₹{row.base.toLocaleString("en-IN")}
+                    {formatPaiseInr(row.basePaise)}
                   </td>
                   <td className="px-3 py-3 text-right text-body-s text-text-secondary tnum">
-                    ₹{row.distance.toLocaleString("en-IN")}
-                  </td>
-                  <td className="px-3 py-3 text-right text-body-s text-text-secondary tnum">
-                    {row.incentives > 0
-                      ? `₹${row.incentives.toLocaleString("en-IN")}`
-                      : "–"}
+                    {row.surgePaise > 0 ? formatPaiseInr(row.surgePaise) : "–"}
                   </td>
                   <td className="bg-surface-warm/70 px-4 py-3 text-right text-label-semi text-category-coffee tnum">
-                    ₹{row.tips.toLocaleString("en-IN")}
+                    {formatPaiseInr(row.tipsPaise)}
                   </td>
                   <td className="px-3 py-3 text-right text-label-semi text-text tnum">
-                    ₹{row.totalDue.toLocaleString("en-IN")}
+                    {formatPaiseInr(row.netPaise)}
                   </td>
                   <td className="px-5 py-3 text-right">
                     <span
                       className={cn(
                         "inline-flex items-center rounded-[12px] px-2.5 py-0.5 text-caption-bold",
-                        row.status === "Ready"
+                        row.status === "APPROVED" || row.status === "PAID"
                           ? "bg-success-surface text-success"
                           : "bg-warning-surface text-warning",
                       )}
@@ -264,28 +350,24 @@ export function RiderPayoutsView() {
               ))}
               <tr className="bg-background-subtle/50 font-sans">
                 <td className="px-5 py-3.5">
-                  <p className="text-label-semi text-text">All 34 riders</p>
-                  <p className="text-caption text-text-muted tnum">
-                    24 more riders below ₹1,498 · 1 payout on hold
+                  <p className="text-label-semi text-text">
+                    Total · {items.length} riders
                   </p>
                 </td>
                 <td className="px-3 py-3.5 text-right text-label-semi text-text tnum">
-                  1,842
+                  {totals.drops.toLocaleString("en-IN")}
                 </td>
                 <td className="px-3 py-3.5 text-right text-label-semi text-text tnum">
-                  ₹44,120
+                  {formatPaiseInr(totals.basePaise)}
                 </td>
                 <td className="px-3 py-3.5 text-right text-label-semi text-text tnum">
-                  ₹10,480
-                </td>
-                <td className="px-3 py-3.5 text-right text-label-semi text-text tnum">
-                  ₹10,560
+                  {formatPaiseInr(totals.surgePaise)}
                 </td>
                 <td className="bg-surface-warm px-4 py-3.5 text-right text-label-semi text-category-coffee tnum">
-                  ₹11,240
+                  {formatPaiseInr(totals.tipsPaise)}
                 </td>
                 <td className="px-3 py-3.5 text-right text-heading-s text-text tnum">
-                  ₹76,400
+                  {formatPaiseInr(totals.netPaise)}
                 </td>
                 <td className="px-5 py-3.5" />
               </tr>
@@ -298,34 +380,29 @@ export function RiderPayoutsView() {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-[16px] border border-category-coffee/20 bg-surface-warm px-5 py-4">
         <div>
           <p className="text-label-semi text-text">
-            Tips are pass-through. BRUVI keeps ₹0 of the ₹11,240 tipped this
-            week.
+            Tips are pass-through. BRUVI keeps ₹0 of the{" "}
+            {formatPaiseInr(totals.tipsPaise)} tipped this week.
           </p>
           <p className="mt-0.5 text-caption text-text-secondary">
             Customers tip after the drop, in the BRUVI app. Tips are not
             commissionable, not taxed as BRUVI revenue, and settle with the
-            rider in the same Monday run — they are never withheld, even when a
-            payout is on hold.
+            rider in full.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => showToast("Tip policy: 100% pass-through")}
-          className="shrink-0 cursor-pointer text-label-semi text-primary hover:underline"
-        >
-          Tip policy →
-        </button>
       </div>
 
-      {/* A170.1 Approve Payout Run Modal */}
       <ApprovePayoutModal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        onApprove={() => {
-          approvePayoutRun();
-          setModalOpen(false);
-          showToast("Approved ₹76,400 payout run for Mon 5 Oct");
-        }}
+        onApprove={() => void handleApprove()}
+        weekLabel={weekLabel}
+        ridersCount={run?.ridersCount ?? items.length}
+        totalPaise={run?.totalPaise ?? totals.netPaise}
+        basePaise={totals.basePaise}
+        surgePaise={totals.surgePaise}
+        tipsPaise={totals.tipsPaise}
+        deductionsPaise={totals.deductionsPaise}
+        submitting={approving}
       />
     </div>
   );

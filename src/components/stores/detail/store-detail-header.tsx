@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { StoreEntity } from "@/store/slices/stores-slice";
-import { StoreDetailTab } from "./store-detail-tabs";
+import { StoreDetailTab, STORE_DETAIL_TABS } from "./store-detail-tabs";
 import { Pause, Play } from "lucide-react";
 import { RbacGuard } from "@/components/auth/rbac-guard";
 import { cn } from "@/lib/utils/cn";
@@ -13,6 +13,7 @@ interface StoreDetailHeaderProps {
   activeTab?: StoreDetailTab;
   onToggleAppOrders?: () => void;
   isAppOrdersPaused?: boolean;
+  isTogglingAppOrders?: boolean;
   onPushToDevices?: () => void;
   onExportMenu?: () => void;
   isPushing?: boolean;
@@ -20,7 +21,9 @@ interface StoreDetailHeaderProps {
   onCopyHours?: () => void;
   isSavingHours?: boolean;
   onRunDiagnostics?: () => void;
+  canRunDiagnostics?: boolean;
   onPairNewDevice?: () => void;
+  onInviteStaff?: () => void;
 }
 
 export function StoreDetailHeader({
@@ -28,6 +31,7 @@ export function StoreDetailHeader({
   activeTab = "overview",
   onToggleAppOrders,
   isAppOrdersPaused = false,
+  isTogglingAppOrders = false,
   onPushToDevices,
   onExportMenu,
   isPushing = false,
@@ -35,18 +39,16 @@ export function StoreDetailHeader({
   onCopyHours,
   isSavingHours = false,
   onRunDiagnostics,
+  canRunDiagnostics = true,
   onPairNewDevice,
+  onInviteStaff,
 }: StoreDetailHeaderProps) {
-  const isBusy = store.status === "Busy mode" || isAppOrdersPaused;
+  const isStoreBusy = store.status === "Busy mode";
+  const isClosed = store.status === "Closed";
+  const needsAttention = store.status === "Needs attention";
+  const isDraft = store.status === "Draft";
 
-  const tabLabelMap: Record<StoreDetailTab, string> = {
-    overview: "Overview",
-    hours: "Hours",
-    menu: "Menu",
-    devices: "Devices",
-    staff: "Staff",
-    delivery: "Delivery",
-  };
+  const activeTabLabel = STORE_DETAIL_TABS.find((t) => t.id === activeTab)?.label;
 
   return (
     <div className="flex flex-col gap-4">
@@ -66,7 +68,7 @@ export function StoreDetailHeader({
           <>
             <span className="text-border-strong select-none">/</span>
             <span className="text-text font-bold">
-              {tabLabelMap[activeTab]}
+              {activeTabLabel}
             </span>
           </>
         )}
@@ -82,18 +84,48 @@ export function StoreDetailHeader({
               {store.name}
             </h1>
 
-            {/* Status Pill: Open */}
-            <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full bg-[#ebf1de] text-[#566f2c] text-caption-bold">
-              <span className="h-2 w-2 rounded-full bg-[#566f2c] shrink-0" />
-              <span>Open</span>
+            {/* Primary Store Status Pill */}
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-caption-bold",
+                isClosed || isDraft
+                  ? "bg-gray-100 text-text-muted"
+                  : needsAttention
+                    ? "bg-error-surface text-error"
+                    : "bg-[#ebf1de] text-[#566f2c]",
+              )}
+            >
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full shrink-0",
+                  isClosed || isDraft
+                    ? "bg-text-muted"
+                    : needsAttention
+                      ? "bg-error"
+                      : "bg-[#566f2c]",
+                )}
+              />
+              <span>
+                {isClosed
+                  ? "Closed"
+                  : isDraft
+                    ? "Draft"
+                    : needsAttention
+                      ? "Needs attention"
+                      : "Open"}
+              </span>
             </span>
 
-            {/* Optional Busy Mode Pill (Figma Node I225:169460;225:169451;225:168110) */}
-            {isBusy && (
+            {/* Secondary Status Pill: App orders paused OR Busy mode */}
+            {isAppOrdersPaused ? (
+              <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-warning-surface text-warning text-caption-bold">
+                App orders paused
+              </span>
+            ) : isStoreBusy ? (
               <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-warning-surface text-warning text-caption-bold">
                 Busy mode · +10 min app prep
               </span>
-            )}
+            ) : null}
           </div>
 
           {/* Meta Line (Figma Node I225:169460;225:169452) */}
@@ -148,8 +180,10 @@ export function StoreDetailHeader({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              disabled={!canRunDiagnostics}
+              title={!canRunDiagnostics ? "Pair a device first to run diagnostics" : undefined}
               onClick={onRunDiagnostics}
-              className="flex h-9 items-center justify-center rounded-[12px] border-[1.5px] border-border-input bg-surface px-4 text-label text-text hover:bg-gray-50 hover:border-text transition-all cursor-pointer shadow-2xs font-bold"
+              className="flex h-9 items-center justify-center rounded-[12px] border-[1.5px] border-border-input bg-surface px-4 text-label text-text hover:bg-gray-50 hover:border-text transition-all cursor-pointer shadow-2xs font-bold disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:border-border-input disabled:hover:bg-surface"
             >
               Run diagnostics
             </button>
@@ -160,6 +194,24 @@ export function StoreDetailHeader({
               className="flex h-9 items-center gap-2 rounded-[12px] bg-primary hover:bg-navy-900 px-4 text-label text-white transition-all cursor-pointer shadow-2xs font-bold"
             >
               <span>Pair new device</span>
+            </button>
+          </div>
+        ) : activeTab === "staff" ? (
+          /* Staff Tab Actions (Figma Node 474:225246: View rota + Invite staff) */
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/staff/shifts"
+              className="flex h-9 items-center justify-center rounded-[12px] border-[1.5px] border-border-input bg-surface px-[17.5px] text-label text-text hover:bg-background-subtle transition-colors"
+            >
+              View rota
+            </Link>
+
+            <button
+              type="button"
+              onClick={onInviteStaff}
+              className="flex h-9 items-center gap-2 rounded-[12px] bg-primary hover:bg-primary-pressed px-4 text-label text-on-primary transition-colors cursor-pointer"
+            >
+              <span>Invite staff</span>
             </button>
           </div>
         ) : (
@@ -176,9 +228,10 @@ export function StoreDetailHeader({
 
             <button
               type="button"
+              disabled={isTogglingAppOrders}
               onClick={onToggleAppOrders}
               className={cn(
-                "flex h-9 items-center gap-2 rounded-[12px] px-4 text-label text-white transition-all cursor-pointer shadow-2xs font-bold",
+                "flex h-9 items-center gap-2 rounded-[12px] px-4 text-label text-white transition-all cursor-pointer shadow-2xs font-bold disabled:opacity-50",
                 isAppOrdersPaused
                   ? "bg-[#566f2c] hover:bg-[#435722]"
                   : "bg-primary hover:bg-navy-900"

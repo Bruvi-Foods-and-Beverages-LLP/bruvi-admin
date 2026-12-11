@@ -230,7 +230,7 @@ export function CreateRewardWorkspace() {
   }, [selectedTiers]);
 
   return (
-    <div className="w-full max-w-[1136px] mx-auto flex flex-col lg:flex-row gap-4 items-start pb-12">
+    <div className="w-full flex flex-col lg:flex-row gap-4 items-start pb-12">
       {/* ─────────────────────────────────────────────────────────────
           LEFT COLUMN: Form Details & Actions (Figma 474:247129, 720px)
          ───────────────────────────────────────────────────────────── */}

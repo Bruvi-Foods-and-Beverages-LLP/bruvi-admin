@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Info, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { SlideOverDrawer } from "@/components/ui/slide-over-drawer";
 import type { DraftChangeEntry, RecipeEditDraftState } from "./types";
 
 interface DiscardDraftModalProps {
@@ -28,52 +28,19 @@ export function DiscardDraftModal({
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-text/45 backdrop-blur-[1px] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="discard-draft-title"
-    >
-      <Card variant="modal" className="max-w-[520px] p-6 sm:p-7 flex flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-overline text-text-muted">{state.recipeName}</span>
-          <h2 id="discard-draft-title" className="text-heading-m text-text">
-            Discard the v{state.draftVersion} draft?
-          </h2>
-          <p className="text-body-s text-text-secondary">
-            Its {changes.length} {changes.length === 1 ? "change is" : "changes are"} deleted and v{state.liveVersion} stays live in all 12 stores. A discarded draft cannot be brought back.
-          </p>
-        </div>
-
-        {/* Changes Summary List */}
-        {changes.length > 0 && (
-          <div className="rounded-[12px] border border-border bg-background-subtle/70 divide-y divide-border">
-            {changes.map((ch) => (
-              <div
-                key={ch.id}
-                className="px-4 py-3 flex items-center justify-between gap-4"
-              >
-                <span className="text-body-s text-text-secondary">{ch.label}</span>
-                <span className="text-label text-text tnum">{ch.diffText}</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Owner Notification Banner */}
-        <div className="rounded-[12px] bg-info-surface/70 border border-info/20 px-4 py-3 flex items-start gap-2.5">
-          <Info className="h-4 w-4 text-info shrink-0 mt-0.5" />
-          <div className="flex flex-col">
-            <span className="text-label text-text">
-              {state.startedBy} started this draft
-            </span>
-            <span className="text-caption text-text-muted">
-              They get a notification that it was discarded.
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2.5 pt-1">
+    <SlideOverDrawer
+      open
+      onClose={onKeepEditing}
+      overline={state.recipeName}
+      title={<>Discard the v{state.draftVersion} draft?</>}
+      subtitle={
+        <>
+          Its {changes.length} {changes.length === 1 ? "change is" : "changes are"} deleted{state.liveVersion ? ` and v${state.liveVersion} stays live in ${state.liveStoresCount} store${state.liveStoresCount === 1 ? "" : "s"}` : ""}. A discarded draft cannot be brought back.
+        </>
+      }
+      widthClassName="max-w-[520px]"
+      footer={
+        <>
           <Button
             type="button"
             variant="workspace"
@@ -92,8 +59,37 @@ export function DiscardDraftModal({
             <Trash2 className="h-4 w-4" />
             <span>Discard draft</span>
           </Button>
+        </>
+      }
+    >
+
+      {/* Changes Summary List */}
+      {changes.length > 0 && (
+        <div className="rounded-[12px] border border-border bg-background-subtle/70 divide-y divide-border">
+          {changes.map((ch) => (
+            <div
+              key={ch.id}
+              className="px-4 py-3 flex items-center justify-between gap-4"
+            >
+              <span className="text-body-s text-text-secondary">{ch.label}</span>
+              <span className="text-label text-text tnum">{ch.diffText}</span>
+            </div>
+          ))}
         </div>
-      </Card>
-    </div>
+      )}
+
+      {/* Owner Notification Banner */}
+      <div className="rounded-[12px] bg-info-surface/70 border border-info/20 px-4 py-3 flex items-start gap-2.5">
+        <Info className="h-4 w-4 text-info shrink-0 mt-0.5" />
+        <div className="flex flex-col">
+          <span className="text-label text-text">
+            {state.startedBy} started this draft
+          </span>
+          <span className="text-caption text-text-muted">
+            The draft and its sign-offs are deleted. The live version is not affected.
+          </span>
+        </div>
+      </div>
+    </SlideOverDrawer>
   );
 }

@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export function StoreDetailSkeleton() {
   return (
     <div
-      className="flex flex-col gap-6 max-w-[1136px] w-full animate-in fade-in duration-200"
+      className="w-full flex flex-col gap-6 animate-in fade-in duration-200"
       aria-label="Loading store details"
     >
       {/* 1. Breadcrumbs Skeleton */}

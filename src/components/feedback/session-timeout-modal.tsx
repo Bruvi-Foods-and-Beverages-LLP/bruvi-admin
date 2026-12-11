@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAppStore } from "@/stores/use-app-store";
 import { useAuthStore } from "@/stores/use-auth-store";
-import { AdminAuthClient } from "@/features/auth/api/auth-client";
+import { AdminAuthClient, AdminTwoStepRequiredError } from "@/features/auth/api/auth-client";
+import { saveTwoStep } from "@/features/auth/two-step-state";
 import { Lock, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +21,7 @@ export function SessionTimeoutModal() {
   const logout = useAuthStore((s) => s.logout);
   const setAuth = useAuthStore((s) => s.setAuth);
 
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +41,18 @@ export function SessionTimeoutModal() {
       setSessionExpired(false);
       setPassword("");
     } catch (err: unknown) {
+      if (err instanceof AdminTwoStepRequiredError) {
+        // 2-step is on: finish on the code screen, then come back here
+        saveTwoStep({
+          email: userEmail,
+          challenge: err.challenge,
+          rememberDevice: true,
+          redirect: `${window.location.pathname}${window.location.search}`,
+        });
+        setSessionExpired(false);
+        router.push("/verify");
+        return;
+      }
       const message = err instanceof Error ? err.message : "Invalid password. Please try again.";
       setError(message);
     } finally {

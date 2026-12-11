@@ -32,7 +32,7 @@ export function SubscriptionsScreen() {
   const exportHref = MembershipApi.exportUrl(filters);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       <div className="flex w-full flex-col gap-4">
         <PageHeading
           overline="Growth · BRUVI Club"

@@ -6,6 +6,8 @@ import { useAppDispatch, useAppSelector } from "@/store";
 import { fetchModifierGroups } from "@/store/slices/modifier-groups-slice";
 import { CatalogApi } from "@/lib/api/catalog";
 import { formatRupees } from "@/lib/catalog/modifier-groups";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ProductCustomizationsApi, productCustomizationHref, productCustomizationKeys } from "@/lib/catalog/product-customizations";
 import { RbacGuard } from "@/components/auth/rbac-guard";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { CatalogProduct, ModifierGroupDetail, ProductModifierBinding } from "@/types/catalog";
@@ -56,11 +58,17 @@ function bindingSummary(binding: ProductModifierBinding, group: ModifierGroupDet
  */
 export function ProductCustomisationCard({ product }: ProductCustomisationCardProps) {
   const dispatch = useAppDispatch();
+  const client = useQueryClient();
   const groups = useAppSelector((s) => s.modifierGroups.groups);
   const [bindings, setBindings] = React.useState<ProductModifierBinding[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [managing, setManaging] = React.useState(false);
   const [reload, setReload] = React.useState(0);
+  const scoped = useQuery({
+    queryKey: productCustomizationKeys.list(product.id),
+    queryFn: () => ProductCustomizationsApi.list(product.id),
+    enabled: Boolean(bindings?.some((binding) => binding.hasCustomization)),
+  });
 
   React.useEffect(() => {
     if (groups.length === 0) void dispatch(fetchModifierGroups());
@@ -129,18 +137,25 @@ export function ProductCustomisationCard({ product }: ProductCustomisationCardPr
         </p>
       ) : (
         <div className="flex flex-col divide-y divide-border pb-2">
-          {bindings.map((b) => (
+          {bindings.map((b) => {
+            const custom = b.hasCustomization ? scoped.data?.find((group) => group.id === b.modifierGroupId) : undefined;
+            return (
             <Link
               key={b.modifierGroupId}
-              href={`/catalog/customisation/${b.modifierGroupId}`}
+              href={productCustomizationHref(product.id, b.modifierGroupId)}
               className="flex min-h-8 items-center gap-3 px-5 py-1.5 transition-colors hover:bg-background-subtle"
             >
-              <span className="w-[120px] shrink-0 truncate text-[14px] leading-5 font-bold text-text">{b.name}</span>
+              <span className="w-[120px] shrink-0 truncate text-[14px] leading-5 font-bold text-text">{custom?.name ?? b.name}</span>
               <span className="min-w-0 flex-1 truncate text-[12px] leading-4 font-medium text-text-secondary">
-                {bindingSummary(b, groupById.get(b.modifierGroupId))}
+                {custom ? bindingSummary({
+                  ...b,
+                  defaultModifierId: null,
+                  hiddenModifierIds: custom.modifiers.filter((option) => !option.isAvailable).map((option) => option.id),
+                  options: custom.modifiers,
+                }, custom) : bindingSummary(b, groupById.get(b.modifierGroupId))}
               </span>
             </Link>
-          ))}
+          ); })}
         </div>
       )}
 
@@ -154,6 +169,7 @@ export function ProductCustomisationCard({ product }: ProductCustomisationCardPr
           onSaved={(next) => {
             setBindings(next);
             setManaging(false);
+            void client.invalidateQueries({ queryKey: productCustomizationKeys.list(product.id) });
           }}
         />
       )}

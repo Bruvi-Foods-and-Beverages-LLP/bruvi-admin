@@ -1,9 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, Loader2, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { CatalogApi } from "@/lib/api/catalog";
 import { MODIFIER_TYPE_LABEL } from "@/lib/catalog/modifier-groups";
+import { productCustomizationHref } from "@/lib/catalog/product-customizations";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { cn } from "@/lib/utils/cn";
 import type { ModifierGroupDetail, ProductModifierBinding } from "@/types/catalog";
 
@@ -19,6 +22,7 @@ interface Props {
 type Row = Pick<
   ProductModifierBinding,
   | "modifierGroupId"
+  | "hasCustomization"
   | "name"
   | "groupType"
   | "defaultModifierId"
@@ -52,12 +56,13 @@ export function ProductCustomisationModal({ productId, productName, bindings, gr
   const [adding, setAdding] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [removing, setRemoving] = React.useState<Row | null>(null);
 
   React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !saving && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !saving && !removing && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, saving]);
+  }, [onClose, saving, removing]);
 
   const attached = new Set(rows.map((r) => r.modifierGroupId));
   // Nested groups (milk amount) come with their parent option, never attached on their own
@@ -85,7 +90,7 @@ export function ProductCustomisationModal({ productId, productName, bindings, gr
   };
 
   const save = async () => {
-    const empty = rows.find((r) => r.groupType !== "TEXT" && r.options.every((o) => r.hiddenModifierIds.includes(o.id)));
+    const empty = rows.find((r) => !r.hasCustomization && r.groupType !== "TEXT" && r.options.every((o) => r.hiddenModifierIds.includes(o.id)));
     if (empty) {
       setError(`${empty.name}: keep at least one option visible.`);
       return;
@@ -184,14 +189,19 @@ export function ProductCustomisationModal({ productId, productName, bindings, gr
                   <button
                     type="button"
                     aria-label={`Remove ${r.name}`}
-                    onClick={() => setRows((prev) => prev.filter((x) => x.modifierGroupId !== r.modifierGroupId))}
+                    onClick={() => setRemoving(r)}
                     className="cursor-pointer rounded p-1 text-text-secondary hover:text-error"
                   >
                     <Trash2 className="size-4" />
                   </button>
                 </div>
 
-                {r.groupType !== "TEXT" && r.options.length > 0 && (
+                {r.hasCustomization && (
+                  <Link className="text-label text-text-brand hover:underline" href={productCustomizationHref(productId, r.modifierGroupId)}>
+                    Edit this product’s customization
+                  </Link>
+                )}
+                {!r.hasCustomization && r.groupType !== "TEXT" && r.options.length > 0 && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-[200px_1fr] sm:items-start">
                     <label className="flex flex-col gap-1">
                       <span className="text-[12px] leading-4 font-bold text-text-secondary">Default here</span>
@@ -292,6 +302,17 @@ export function ProductCustomisationModal({ productId, productName, bindings, gr
           </button>
         </div>
       </div>
+      {removing && (
+        <ConfirmationDialog title={`Remove ${removing.name}?`}
+          description={`Saving will remove this group from ${productName}.`}
+          confirmLabel="Remove from product" busy={false}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            setRows((previous) => previous.filter((row) => row.modifierGroupId !== removing.modifierGroupId));
+            setRemoving(null);
+          }}
+        />
+      )}
     </div>
   );
 }

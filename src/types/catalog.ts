@@ -156,6 +156,7 @@ export interface ModifierOptionPayload {
 /** One group attached to a product, with that product's own settings */
 export interface ProductModifierBinding {
   modifierGroupId: string;
+  hasCustomization?: boolean;
   name: string;
   groupType: ModifierGroupType;
   displayStyle: ModifierDisplayStyle;
@@ -205,8 +206,10 @@ export interface StoreOverride {
     id: string;
     name: string;
     sku: string;
-    base_price_paise: number;
+    base_price_paise?: number;
+    basePricePaise?: number;
     image_url?: string | null;
+    imageUrl?: string | null;
     category_id?: string;
     is_available?: boolean;
   };
@@ -315,6 +318,9 @@ export interface CatalogProduct {
   modifierGroupsCount?: number;
   estimatedCostPaise?: number;
   grossMarginPercent?: number;
+  hasRecipe?: boolean;
+  recipeId?: string | null;
+  recipeName?: string | null;
   hiddenStoresCount?: number;
   subtitle?: string;
   modifierGroups?: ModifierGroup[];

@@ -2,6 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { env } from "@/config/env";
 
 /**
+ * The browser's IP as seen by the reverse proxy in front of this Next server.
+ *
+ * Each proxy appends the address it received the request from, so with TRUSTED_PROXY_HOPS
+ * proxies in front (default 1: nginx / a load balancer) the client is that many entries from
+ * the right of X-Forwarded-For; anything further left was written by the caller and can be
+ * forged. With 0 (Next exposed directly) no header is trusted and no address is forwarded.
+ */
+function clientIp(request: NextRequest): string | null {
+  const hops = env.TRUSTED_PROXY_HOPS;
+  if (hops <= 0) return null;
+  const chain = (request.headers.get("x-forwarded-for") || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const candidate = chain.length >= hops ? chain[chain.length - hops] : request.headers.get("x-real-ip");
+  return candidate && /^[0-9a-fA-F:.]{2,45}$/.test(candidate) ? candidate : null;
+}
+
+/**
  * Enterprise BFF Proxy Route Handler
  * Proxies requests to internal NestJS backend while injecting service correlation IDs
  * and internal service secrets.
@@ -29,6 +48,16 @@ async function handler(
   });
 
   const headers = new Headers(request.headers);
+  // Forward exactly one client address. The browser's own X-Forwarded-For is never trusted:
+  // only the entry the proxy in front of this server appended (see clientIp) is passed on.
+  headers.delete("x-forwarded-for");
+  headers.delete("forwarded");
+  headers.delete("x-real-ip");
+  const ip = clientIp(request);
+  if (ip) {
+    headers.set("x-forwarded-for", ip);
+    headers.set("x-real-ip", ip);
+  }
   headers.set("x-forwarded-host", request.headers.get("host") || "localhost");
   headers.delete("host");
   // Remove incoming accept-encoding so Node fetch manages decoding cleanly without

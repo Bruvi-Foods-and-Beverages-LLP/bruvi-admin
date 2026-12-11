@@ -3,10 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { StoreFormCard } from "@/components/stores/store-form-card";
-import { GeofenceMapPreview } from "@/components/stores/geofence-map-preview";
+import {
+  StoreBasicsCard,
+  StoreLocationFormCard,
+  StoreContactCard,
+  StoreTaxCard,
+} from "@/components/stores/store-form-sections";
+import { FormActionBar } from "@/components/ui/form-action-bar";
+import { isValidStorePhone } from "@/lib/utils/phone";
 import { AddCityModal, CityMetadata } from "@/components/stores/add-city-modal";
-import { PlaceAutocompleteInput } from "@/components/maps/place-autocomplete-input";
 import {
   InteractiveLocationPickerModal,
   LocationPickerResult,
@@ -32,8 +37,6 @@ import {
 } from "@/store/slices/stores-slice";
 import { fetchCities, createCityThunk } from "@/store/slices/cities-slice";
 import { ParsedAddress } from "@/types/maps";
-import { Check, ChevronDown, Plus, AlertCircle, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils/cn";
 
 interface EditStorePageProps {
   params: Promise<{ id: string }>;
@@ -60,7 +63,7 @@ export default function EditStorePage({ params }: EditStorePageProps) {
   const [format, setFormat] = React.useState<"Flagship" | "Express" | "Kiosk" | "">("Flagship");
   const [city, setCity] = React.useState("");
   const [cityId, setCityId] = React.useState<string | undefined>(undefined);
-  const [isCityDropdownOpen, setIsCityDropdownOpen] = React.useState(false);
+  const [isNewCity, setIsNewCity] = React.useState(false);
   const [isAddCityModalOpen, setIsAddCityModalOpen] = React.useState(false);
   const [isLocationPickerOpen, setIsLocationPickerOpen] = React.useState(false);
 
@@ -171,6 +174,7 @@ export default function EditStorePage({ params }: EditStorePageProps) {
     const created = res.payload;
     setCity(created.name);
     setCityId(created.id);
+    setIsNewCity(true);
     if (created.latitude != null && created.longitude != null) {
       setLatitude(created.latitude);
       setLongitude(created.longitude);
@@ -184,7 +188,7 @@ export default function EditStorePage({ params }: EditStorePageProps) {
   const isFormatValid = format !== "";
   const isCityValid = city.trim().length > 0;
   const isAddressValid = address.trim().length >= 5;
-  const isPhoneValid = /^\+?[0-9\s-]{8,20}$/.test(phone.trim());
+  const isPhoneValid = isValidStorePhone(phone);
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const isGstinValid = !gstin || /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i.test(gstin.trim());
   const isFssaiValid = !fssai || /^\d{14}$/.test(fssai.trim());
@@ -402,7 +406,7 @@ export default function EditStorePage({ params }: EditStorePageProps) {
 
   if (!store) {
     return (
-      <div className="flex flex-col gap-3 max-w-[1136px] w-full py-12 items-start">
+      <div className="w-full flex flex-col gap-3 py-12 items-start">
         <h1 className="text-display-s text-text tracking-tight">Store not found</h1>
         <p className="text-body-s text-text-muted">
           {loadError || "This store could not be loaded."}
@@ -422,7 +426,8 @@ export default function EditStorePage({ params }: EditStorePageProps) {
     : null;
 
   return (
-    <div className="flex flex-col gap-6 max-w-[1136px] w-full pb-12">
+    <div className="relative min-h-full flex flex-col justify-between w-full">
+      <div className="w-full flex flex-col gap-6 pb-8 flex-1">
       {/* 1. Top Architecture: Header (Figma Node 225:87361) */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         {/* Left: Breadcrumbs + Title + Subtitle */}
@@ -468,355 +473,116 @@ export default function EditStorePage({ params }: EditStorePageProps) {
         </div>
       </div>
 
-      {/* 2. Main Two-Column Layout (Figma Node 225:87369) */}
-      <div className="flex flex-col lg:flex-row gap-6 items-start w-full">
-        {/* Left Form Area (712px) */}
-        <div className="flex flex-col gap-5 flex-1 w-full max-w-full lg:max-w-[712px]">
-          {/* Card 1: Basic details */}
-          <StoreFormCard
-            title="Basic details"
-            description="The public name, unique store code, format and primary city location."
-          >
-            <div className="flex flex-col gap-4">
-              {/* Row 1: Store Name & Code */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-label text-text mb-1.5 font-bold">
-                    Store name
-                  </label>
-                  <input
-                    type="text"
-                    value={storeName}
-                    onChange={(e) => setStoreName(e.target.value)}
-                    onBlur={() => markTouched("name")}
-                    placeholder="e.g. Indiranagar Flagship"
-                    className={cn(
-                      "w-full h-10 px-3 rounded-[12px] bg-white text-body-s text-text placeholder:text-text-muted transition-all outline-none",
-                      (touched.name || submitAttempted) && !isNameValid
-                        ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-                        : "border border-border-input focus:border-2 focus:border-primary"
-                    )}
-                  />
-                  {(touched.name || submitAttempted) && !isNameValid && (
-                    <p className="text-[12px] font-medium text-error mt-1 flex items-center gap-1">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>At least 3 characters required</span>
-                    </p>
-                  )}
-                </div>
+      {/* 2. Main Two-Column Layout (matching Create Store) */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-6 items-start w-full">
+        {/* Left Form Area */}
+        <div className="min-w-0 flex flex-col gap-6">
+          <StoreBasicsCard
+            storeName={storeName}
+            onStoreNameChange={setStoreName}
+            onStoreNameBlur={() => markTouched("name")}
+            storeNameError={
+              (touched.name || submitAttempted) && !isNameValid
+                ? "At least 3 characters required"
+                : undefined
+            }
+            storeNamePlaceholder="e.g. Indiranagar Flagship"
+            storeCode={storeCode}
+            onStoreCodeChange={setStoreCode}
+            onStoreCodeBlur={() => markTouched("code")}
+            storeCodeError={
+              (touched.code || submitAttempted) && !isCodeValid
+                ? "Uppercase alphanumeric code (3-32 chars)"
+                : undefined
+            }
+            storeCodeHint="Unique store identifier"
+            city={city}
+            cities={citiesFromRedux}
+            isNewCity={isNewCity}
+            onSelectCity={(c) => {
+              const matched = citiesFromRedux.find((item) => item.id === c.id || item.name === c.name);
+              setCity(c.name);
+              setCityId(matched?.id);
+              setIsNewCity(false);
+              if (matched?.latitude && matched?.longitude) {
+                setLatitude(matched.latitude);
+                setLongitude(matched.longitude);
+              }
+              if (matched?.state) setStateName(matched.state);
+              markTouched("city");
+            }}
+            onOpenAddCity={() => setIsAddCityModalOpen(true)}
+            cityError={
+              (touched.city || submitAttempted) && !isCityValid
+                ? "Please select or add a city"
+                : undefined
+            }
+            format={format}
+            onFormatChange={(fmt) => setFormat(fmt)}
+          />
 
-                <div>
-                  <label className="block text-label text-text mb-1.5 font-bold">
-                    Store code
-                  </label>
-                  <input
-                    type="text"
-                    value={storeCode}
-                    onChange={(e) => setStoreCode(e.target.value.toUpperCase())}
-                    onBlur={() => markTouched("code")}
-                    placeholder="e.g. BLR-IND"
-                    className={cn(
-                      "w-full h-10 px-3 rounded-[12px] bg-white text-body-s font-mono uppercase text-text placeholder:text-text-muted transition-all outline-none",
-                      (touched.code || submitAttempted) && !isCodeValid
-                        ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-                        : "border border-border-input focus:border-2 focus:border-primary"
-                    )}
-                  />
-                  {(touched.code || submitAttempted) && !isCodeValid && (
-                    <p className="text-[12px] font-medium text-error mt-1 flex items-center gap-1">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Uppercase alphanumeric code (3-32 chars)</span>
-                    </p>
-                  )}
-                </div>
-              </div>
+          <StoreLocationFormCard
+            address={address}
+            onAddressChange={(val) => setAddress(val)}
+            onPlaceSelect={handlePlaceSelect}
+            addressError={
+              (touched.address || submitAttempted) && !isAddressValid
+                ? "Store address is required"
+                : undefined
+            }
+            city={city}
+            latitude={latitude}
+            longitude={longitude}
+            geofenceRadius={geofenceRadius}
+            onRadiusChange={setGeofenceRadius}
+            onOpenInteractivePicker={() => setIsLocationPickerOpen(true)}
+          />
 
-              {/* Row 2: Format & City */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-label text-text mb-1.5 font-bold">
-                    Format
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={format}
-                      onChange={(e) => setFormat(e.target.value as "Flagship" | "Express" | "Kiosk")}
-                      className="w-full h-10 px-3 pr-8 rounded-[12px] border border-border-input bg-white text-body-s text-text appearance-none outline-none focus:border-2 focus:border-primary cursor-pointer"
-                    >
-                      <option value="Flagship">Flagship · Full kitchen, dine-in & delivery</option>
-                      <option value="Express">Express · High-throughput takeaway & app orders</option>
-                      <option value="Kiosk">Kiosk · Mall / Tech park footprint</option>
-                    </select>
-                    <ChevronDown className="absolute right-3 top-3 h-4 w-4 text-text-muted pointer-events-none" />
-                  </div>
-                </div>
+          <StoreContactCard
+            phone={phone}
+            onPhoneChange={setPhone}
+            onPhoneBlur={() => markTouched("phone")}
+            phoneError={
+              (touched.phone || submitAttempted) && !isPhoneValid
+                ? "Enter 10 digits after country code (e.g. +91 9876543210)"
+                : undefined
+            }
+            email={email}
+            onEmailChange={setEmail}
+            onEmailBlur={() => markTouched("email")}
+            emailError={
+              (touched.email || submitAttempted) && !isEmailValid
+                ? "Valid email required"
+                : undefined
+            }
+            manager={manager}
+            onManagerChange={setManager}
+          />
 
-                <div className="relative">
-                  <label className="block text-label text-text mb-1.5 font-bold">
-                    City
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsCityDropdownOpen((p) => !p)}
-                    className={cn(
-                      "w-full h-10 px-3 rounded-[12px] bg-white flex items-center justify-between text-body-s text-text transition-all outline-none cursor-pointer",
-                      (touched.city || submitAttempted) && !isCityValid
-                        ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-                        : "border border-border-input focus:border-2 focus:border-primary"
-                    )}
-                  >
-                    <span className={city ? "text-text font-medium" : "text-text-muted"}>
-                      {city || "Select operational city..."}
-                    </span>
-                    <ChevronDown className="h-4 w-4 text-text-muted shrink-0" />
-                  </button>
+          <StoreTaxCard
+            gstin={gstin}
+            onGstinChange={setGstin}
+            onGstinBlur={() => markTouched("gstin")}
+            isGstinValid={Boolean(gstin.trim()) && isGstinValid}
+            fssai={fssai}
+            onFssaiChange={(val) => setFssai(val.replace(/\D/g, "").slice(0, 14))}
+            onFssaiBlur={() => markTouched("fssai")}
+            isFssaiValid={/^\d{14}$/.test(fssai.trim())}
+            fssaiError={
+              (touched.fssai || submitAttempted) && !isFssaiValid
+                ? "Must be exactly 14 digits"
+                : undefined
+            }
+          />
 
-                  {/* Dropdown Menu */}
-                  {isCityDropdownOpen && (
-                    <div className="absolute top-full left-0 right-0 mt-1 rounded-[12px] bg-surface border border-border shadow-lg z-30 overflow-hidden max-h-56 overflow-y-auto">
-                      {citiesFromRedux.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => {
-                            setCity(c.name);
-                            setCityId(c.id);
-                            if (c.latitude && c.longitude) {
-                              setLatitude(c.latitude);
-                              setLongitude(c.longitude);
-                            }
-                            if (c.state) setStateName(c.state);
-                            setIsCityDropdownOpen(false);
-                          }}
-                          className={cn(
-                            "w-full px-3 py-2.5 text-left text-body-s hover:bg-surface-brand flex items-center justify-between transition-colors",
-                            city === c.name ? "bg-surface-brand text-primary font-bold" : "text-text"
-                          )}
-                        >
-                          <span>{c.name} ({c.code})</span>
-                          {city === c.name && <Check className="h-4 w-4 text-primary" />}
-                        </button>
-                      ))}
-
-                      <div className="p-1 border-t border-border bg-gray-50">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCityDropdownOpen(false);
-                            setIsAddCityModalOpen(true);
-                          }}
-                          className="w-full px-3 py-2 text-left text-label text-primary hover:bg-white rounded-md flex items-center gap-1.5 transition-colors font-bold"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Add new operational city...</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </StoreFormCard>
-
-          {/* Card 2: Location & delivery */}
-          <StoreFormCard
-            title="Location & delivery"
-            description="Exact pinpoint entrance and hyper-local dispatch geofence perimeter."
-          >
-            <div className="flex flex-col gap-4">
-              <div>
-                <label className="block text-label text-text mb-1.5 font-bold">
-                  Street address
-                </label>
-                <PlaceAutocompleteInput
-                  value={address}
-                  onChange={(val) => setAddress(val)}
-                  onPlaceSelect={handlePlaceSelect}
-                  placeholder="Search street, building, or area..."
-                  latitude={latitude ?? undefined}
-                  longitude={longitude ?? undefined}
-                  radius={20000}
-                />
-              </div>
-
-              {/* Geofence Map Preview Component with Pinpoint and Map Modal trigger */}
-              <GeofenceMapPreview
-                radius={geofenceRadius}
-                onRadiusChange={setGeofenceRadius}
-                latitude={latitude ?? undefined}
-                longitude={longitude ?? undefined}
-                cityName={city}
-                onOpenInteractivePicker={() => setIsLocationPickerOpen(true)}
-              />
-            </div>
-          </StoreFormCard>
-
-          {/* Card 3: Contact */}
-          <StoreFormCard
-            title="Contact"
-            description="Shown to customers on the store page and order receipts."
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-label text-text mb-1.5 font-bold">
-                  Phone
-                </label>
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  onBlur={() => markTouched("phone")}
-                  placeholder="e.g. +91 80 4123 7788"
-                  className={cn(
-                    "w-full h-10 px-3 rounded-[12px] bg-white text-body-s text-text placeholder:text-text-muted transition-all outline-none",
-                    (touched.phone || submitAttempted) && !isPhoneValid
-                      ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-                      : "border border-border-input focus:border-2 focus:border-primary"
-                  )}
-                />
-              </div>
-
-              <div>
-                <label className="block text-label text-text mb-1.5 font-bold">
-                  Store email
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  onBlur={() => markTouched("email")}
-                  placeholder="e.g. ind@bruvi.in"
-                  className={cn(
-                    "w-full h-10 px-3 rounded-[12px] bg-white text-body-s text-text placeholder:text-text-muted transition-all outline-none",
-                    (touched.email || submitAttempted) && !isEmailValid
-                      ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-                      : "border border-border-input focus:border-2 focus:border-primary"
-                  )}
-                />
-              </div>
-
-              <div>
-                <label className="block text-label text-text mb-1.5 font-bold">
-                  Store manager
-                </label>
-                <input
-                  type="text"
-                  value={manager}
-                  onChange={(e) => setManager(e.target.value)}
-                  placeholder="e.g. Priya Nambiar"
-                  className="w-full h-10 px-3 rounded-[12px] border border-border-input bg-white text-body-s text-text placeholder:text-text-muted transition-all outline-none focus:border-2 focus:border-primary"
-                />
-              </div>
-            </div>
-          </StoreFormCard>
-
-          {/* Card 4: Business details */}
-          <StoreFormCard
-            title="Business details"
-            description="Tax compliance and food safety registration numbers."
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-label text-text mb-1.5 font-bold">
-                  GSTIN (optional)
-                </label>
-                <input
-                  type="text"
-                  value={gstin}
-                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                  onBlur={() => markTouched("gstin")}
-                  placeholder="e.g. 29ABCDE1234F1Z5"
-                  className={cn(
-                    "w-full h-10 px-3 rounded-[12px] bg-white text-body-s font-mono uppercase text-text placeholder:text-text-muted transition-all outline-none",
-                    (touched.gstin || submitAttempted) && !isGstinValid
-                      ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-                      : "border border-border-input focus:border-2 focus:border-primary"
-                  )}
-                />
-              </div>
-
-              <div>
-                <label className="block text-label text-text mb-1.5 font-bold">
-                  FSSAI License No.
-                </label>
-                <input
-                  type="text"
-                  value={fssai}
-                  onChange={(e) => setFssai(e.target.value.replace(/\D/g, "").slice(0, 14))}
-                  onBlur={() => markTouched("fssai")}
-                  placeholder="14-digit registration"
-                  className={cn(
-                    "w-full h-10 px-3 rounded-[12px] bg-white text-body-s font-mono text-text placeholder:text-text-muted transition-all outline-none",
-                    (touched.fssai || submitAttempted) && !isFssaiValid
-                      ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-                      : "border border-border-input focus:border-2 focus:border-primary"
-                  )}
-                />
-              </div>
-            </div>
-          </StoreFormCard>
-
-          {/* Card 5: Customer app profile (public store list & store page) */}
+          {/* Customer app profile (Edit Store only) */}
           <StorePublicProfileCard value={publicProfile} onChange={setPublicProfile} />
-
-          {/* Bottom Action Bar */}
-          <div className="w-full mt-4 rounded-[16px] bg-surface border border-border p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
-            {/* Status Indicator */}
-            <div className="flex items-center gap-2">
-              <span
-                className={cn(
-                  "h-2.5 w-2.5 rounded-full shrink-0 transition-colors",
-                  attentionFields.length > 0 ? "bg-error" : "bg-success"
-                )}
-              />
-              <span
-                className={cn(
-                  "text-body-s font-medium",
-                  attentionFields.length > 0 ? "text-error" : "text-success"
-                )}
-              >
-                {attentionFields.length > 0
-                  ? `${attentionFields.length} field${attentionFields.length > 1 ? "s" : ""} need attention · ${attentionFields[0]}`
-                  : "All fields valid and verified."}
-              </span>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => router.push(`/stores/${store?.id || storeId}`)}
-                disabled={isSubmitting}
-                className="h-9 px-4 rounded-[12px] border border-border-input bg-surface text-label text-text hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveChanges}
-                disabled={isSubmitting}
-                className="h-9 px-5 rounded-[12px] bg-primary hover:bg-navy-900 text-label text-white transition-colors cursor-pointer shadow-2xs font-bold flex items-center gap-2 disabled:opacity-70"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Saving changes...</span>
-                  </>
-                ) : (
-                  <span>Save changes</span>
-                )}
-              </button>
-            </div>
-          </div>
         </div>
 
         {/* Right Sidebar Area (400px - Store at a glance + Danger zone) */}
-        <div className="w-full lg:w-[400px] shrink-0 flex flex-col gap-5">
-          {/* 1. Store at a glance (Figma Node 225:87480) */}
+        <div className="w-full shrink-0 flex flex-col gap-5">
           <StoreAtAGlanceCard store={store} />
 
-          {/* 2. Danger zone (Figma Node 225:87495) */}
           {store && (
             <StoreDangerZoneCard
               store={store}
@@ -828,6 +594,17 @@ export default function EditStorePage({ params }: EditStorePageProps) {
           )}
         </div>
       </div>
+      </div>
+
+      {/* Bottom Action Bar (Figma 474:223219) */}
+      <FormActionBar
+        attentionFields={attentionFields}
+        onCancel={() => router.push(`/stores/${store?.id || storeId}`)}
+        onSubmit={handleSaveChanges}
+        submitLabel="Save changes"
+        submittingLabel="Saving changes..."
+        isSubmitting={isSubmitting}
+      />
 
       {/* Add City Modal */}
       <AddCityModal

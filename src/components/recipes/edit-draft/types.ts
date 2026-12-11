@@ -1,8 +1,12 @@
-import type {
-  RecipeIngredientRow,
-  RecipeMethodStep,
-  RecipeSizeConfig,
+import {
+  computeMarginPercent,
+  computeSizeCost,
+  detailToDraftContent,
+  type RecipeIngredientRow,
+  type RecipeMethodStep,
+  type RecipeSizeConfig,
 } from "@/components/recipes/new/types";
+import type { RecipeDetailItem } from "@/types/recipes";
 
 export type EditDraftTab = "ingredients" | "method" | "reason";
 
@@ -28,215 +32,112 @@ export interface RecipeEditDraftState {
   recipeId: string;
   recipeName: string;
   recipeCode: string;
+  /** Live version number, or 0 when the recipe has never gone live. */
   liveVersion: number;
+  liveStoresCount: number;
   draftVersion: number;
+  /** Version whose content the editor started from. */
+  sourceVersionId: string;
+  /** The open draft this edit replaces on submit, if any. */
+  openDraftVersionId: string | null;
   restoredFromVersion?: string;
   otherOpenDraftVersion?: number;
   startedBy: string;
   autosavedAt: string;
   reasonForChange: string;
   trainingNote: string;
-  trainingVideoLabel: string;
-  appRatingScore: string;
-  appRatingMeta: string;
+  targetMakeTimeSeconds: number | null;
   targetMarginPercent: number;
+  /** KDS station label, e.g. "Bar · KDS Bar 1". */
+  stationDetail: string;
+  /** Training video for this draft; starts as the source version's. */
+  trainingVideoUrl: string | null;
+  trainingVideoName: string;
+  /** The live version's video, to say whether it still matches. */
+  liveTrainingVideoUrl: string | null;
   sizes: RecipeSizeConfig[];
   baselineCostBySize: Record<string, number>;
   baselineMarginBySize: Record<string, number>;
+  /** The live version's lines per size, for allergen and method checks. */
+  liveIngredientsBySize: Record<string, EditDraftIngredientRow[]> | null;
   ingredientsBySize: Record<string, EditDraftIngredientRow[]>;
   methodBySize: Record<string, EditDraftMethodStep[]>;
 }
 
-export const INITIAL_EDIT_LARGE_INGREDIENTS: EditDraftIngredientRow[] = [
-  {
-    id: "ed-1",
-    inventoryCode: "PREP-CBC-18H",
-    name: "Cold brew concentrate",
-    subtitle: "Prep recipe · 18 h steep",
-    scalesWith: "Strength",
-    qty: 120,
-    baselineQty: 120,
-    unit: "ml",
-    unitCostPerUnit: 0.18,
-    caffeineMg: 150,
-  },
-  {
-    id: "ed-2",
-    inventoryCode: "INV-CNDM-400",
-    name: "Condensed milk (Amul)",
-    subtitle: "INV-CNDM-400",
-    scalesWith: "Sweetness",
-    qty: 25,
-    baselineQty: 30,
-    unit: "ml",
-    unitCostPerUnit: 0.25,
-    allergen: "Milk / dairy",
-  },
-  {
-    id: "ed-3",
-    inventoryCode: "ICE-STORE",
-    name: "Ice",
-    subtitle: "Made in store",
-    scalesWith: "Ice level",
-    qty: 150,
-    baselineQty: 150,
-    unit: "g",
-    unitCostPerUnit: 0.01,
-  },
-  {
-    id: "ed-4",
-    inventoryCode: "INV-CRM-25",
-    name: "Fresh cream 25%",
-    subtitle: "INV-CRM-25",
-    scalesWith: "Cream cap",
-    qty: 40,
-    baselineQty: 40,
-    unit: "ml",
-    unitCostPerUnit: 0.24,
-    allergen: "Milk / dairy",
-  },
-  {
-    id: "ed-5",
-    inventoryCode: "INV-MLK-1L",
-    name: "Whole milk",
-    subtitle: "INV-MLK-1L",
-    scalesWith: "Cream cap",
-    qty: 20,
-    baselineQty: 20,
-    unit: "ml",
-    unitCostPerUnit: 0.06,
-    allergen: "Milk / dairy",
-  },
-  {
-    id: "ed-6",
-    inventoryCode: "INV-SLT-FLK",
-    name: "Sea salt flakes",
-    subtitle: "INV-SLT-FLK",
-    scalesWith: "Cream cap",
-    qty: 0.5,
-    baselineQty: 0.6,
-    unit: "g",
-    unitCostPerUnit: 0.5,
-  },
-  {
-    id: "ed-7",
-    inventoryCode: "INV-PKG-16D",
-    name: "Cup, lid and straw",
-    subtitle: "INV-PKG-16D · 16 oz",
-    scalesWith: "Fixed",
-    qty: 1,
-    baselineQty: 1,
-    unit: "set",
-    unitCostPerUnit: 12.5,
-  },
-];
+/**
+ * Editor state from the version being edited (`source`) compared against the live version (`live`).
+ * Rows/steps carry their live values as baselines so changes can be highlighted and listed.
+ */
+export function buildEditDraftState(opts: {
+  source: RecipeDetailItem;
+  live: RecipeDetailItem | null;
+  latestVersionNumber: number;
+  openDraftVersionId: string | null;
+  startedBy: string;
+  restoredFromVersion?: string;
+}): RecipeEditDraftState {
+  const { source, live } = opts;
+  const content = detailToDraftContent(source);
+  const liveContent = live ? detailToDraftContent(live) : null;
 
-export const INITIAL_EDIT_METHOD_STEPS: EditDraftMethodStep[] = [
-  {
-    id: "edm-1",
-    title: "Fill cup with ice",
-    instruction: "To the top line; scale by the ice choice on the ticket.",
-    baselineInstruction: "To the top line; scale by the ice choice on the ticket.",
-    timeSeconds: 10,
-    baselineTimeSeconds: 10,
-    ingredientLabel: "Ice 150 g",
-    usesBinding: "ed-3",
-    station: "Bar",
-  },
-  {
-    id: "edm-2",
-    title: "Condensed milk",
-    instruction: "Pour 25 ml",
-    baselineInstruction: "Pour 30 ml",
-    timeSeconds: 8,
-    baselineTimeSeconds: 8,
-    ingredientLabel: "Condensed milk 25 ml",
-    usesBinding: "ed-2",
-    station: "Bar",
-    reconfirmRequired: true,
-  },
-  {
-    id: "edm-3",
-    title: "Cold brew",
-    instruction: "120 ml concentrate; add 30 ml espresso per extra shot.",
-    baselineInstruction: "120 ml concentrate; add 30 ml espresso per extra shot.",
-    timeSeconds: 15,
-    baselineTimeSeconds: 15,
-    ingredientLabel: "Cold brew 120 ml",
-    usesBinding: "ed-1",
-    station: "Bar",
-  },
-  {
-    id: "edm-4",
-    title: "Salted cream",
-    instruction: "Whip cream, milk and salt for 8 s; float it on top.",
-    baselineInstruction: "Whip cream, milk and salt for 8 s; float it on top.",
-    timeSeconds: 55,
-    baselineTimeSeconds: 55,
-    ingredientLabel: "Cream 40 ml",
-    usesBinding: "ed-4",
-    station: "Bar",
-  },
-];
+  const ingredientsBySize: Record<string, EditDraftIngredientRow[]> = {};
+  Object.entries(content.ingredientsBySize).forEach(([sizeId, rows]) => {
+    const liveRows = liveContent?.ingredientsBySize[sizeId] ?? [];
+    ingredientsBySize[sizeId] = rows.map((r) => {
+      const base = liveRows.find((lr) => lr.ingredientId && lr.ingredientId === r.ingredientId);
+      return { ...r, baselineQty: base?.qty, baselineScalesWith: base?.scalesWith };
+    });
+  });
 
-export function createInitialEditDraftState(
-  recipeId: string,
-  recipeName = "Salted Cream Cold Brew",
-  liveVersion = 4
-): RecipeEditDraftState {
-  const scaleRows = (factor: number, suffix: string): EditDraftIngredientRow[] =>
-    INITIAL_EDIT_LARGE_INGREDIENTS.map((r) => ({
-      ...r,
-      id: `${r.id}_${suffix}`,
-      qty: r.unit === "set" ? r.qty : Number((r.qty * factor).toFixed(1)),
-      baselineQty:
-        r.baselineQty !== undefined
-          ? r.unit === "set"
-            ? r.baselineQty
-            : Number((r.baselineQty * factor).toFixed(1))
-          : undefined,
+  const methodBySize: Record<string, EditDraftMethodStep[]> = {};
+  Object.entries(content.methodBySize).forEach(([sizeId, steps]) => {
+    const liveSteps = liveContent?.methodBySize[sizeId] ?? liveContent?.methodBySize[Object.keys(liveContent.methodBySize)[0]] ?? [];
+    methodBySize[sizeId] = steps.map((st, i) => ({
+      ...st,
+      baselineInstruction: liveSteps[i]?.instruction,
+      baselineTimeSeconds: liveSteps[i]?.timeSeconds,
     }));
+  });
+
+  const baselineCostBySize: Record<string, number> = {};
+  const baselineMarginBySize: Record<string, number> = {};
+  liveContent?.sizes.forEach((s) => {
+    const cost = computeSizeCost(liveContent.ingredientsBySize[s.id] ?? []);
+    baselineCostBySize[s.id] = cost;
+    baselineMarginBySize[s.id] = computeMarginPercent(s.priceInr, cost);
+  });
+
+  const isEditingOpenDraft = opts.openDraftVersionId === source.versionId;
+  const draftVersion = isEditingOpenDraft ? source.versionNumber : opts.latestVersionNumber + 1;
 
   return {
-    recipeId,
-    recipeName,
-    recipeCode: "VN-SCCB",
-    liveVersion,
-    draftVersion: liveVersion + 1,
-    startedBy: "Tran L.",
-    autosavedAt: "11:04 am",
-    reasonForChange: "Customer feedback: too sweet",
-    trainingNote:
-      "Less sweet by default now: 25 ml, not 30. Customers said it was too sweet.",
-    trainingVideoLabel: `v${liveVersion} video still matches · 0:42`,
-    appRatingScore: "3.9",
-    appRatingMeta: "42 ratings · 3 is just right",
-    targetMarginPercent: 75,
-    sizes: [
-      { id: "regular", name: "Regular", volumeLabel: "250 ml", enabled: true, priceInr: 220 },
-      { id: "large", name: "Large", volumeLabel: "350 ml", enabled: true, priceInr: 280 },
-      { id: "jumbo", name: "Jumbo", volumeLabel: "500 ml", enabled: true, priceInr: 340 },
-    ],
-    baselineCostBySize: {
-      regular: 41.8,
-      large: 54.2,
-      jumbo: 70.6,
-    },
-    baselineMarginBySize: {
-      regular: 81.0,
-      large: 80.6,
-      jumbo: 79.2,
-    },
-    ingredientsBySize: {
-      regular: scaleRows(0.7, "reg"),
-      large: INITIAL_EDIT_LARGE_INGREDIENTS,
-      jumbo: scaleRows(1.4, "jmb"),
-    },
-    methodBySize: {
-      regular: INITIAL_EDIT_METHOD_STEPS,
-      large: INITIAL_EDIT_METHOD_STEPS,
-      jumbo: INITIAL_EDIT_METHOD_STEPS,
-    },
+    recipeId: source.id,
+    recipeName: source.name,
+    recipeCode: source.sku,
+    liveVersion: live?.versionNumber ?? 0,
+    liveStoresCount: live?.liveStoresCount ?? 0,
+    draftVersion,
+    sourceVersionId: source.versionId,
+    openDraftVersionId: opts.openDraftVersionId,
+    restoredFromVersion: opts.restoredFromVersion,
+    otherOpenDraftVersion:
+      opts.openDraftVersionId && !isEditingOpenDraft ? source.draftVersionNumber ?? undefined : undefined,
+    startedBy: opts.startedBy,
+    autosavedAt: "",
+    reasonForChange: "",
+    trainingNote: "",
+    targetMakeTimeSeconds: source.method.targetMakeTimeSeconds,
+    targetMarginPercent: source.targetMargin,
+    stationDetail: source.stationDetail || source.station,
+    trainingVideoUrl: source.wizard?.trainingVideoUrl ?? null,
+    trainingVideoName: "",
+    liveTrainingVideoUrl: live?.wizard?.trainingVideoUrl ?? null,
+    sizes: content.sizes,
+    baselineCostBySize,
+    baselineMarginBySize,
+    liveIngredientsBySize: liveContent?.ingredientsBySize ?? null,
+    ingredientsBySize,
+    methodBySize,
   };
 }
 
@@ -262,7 +163,7 @@ export function collectDraftChanges(
   activeSizeId: string
 ): DraftChangeEntry[] {
   const entries: DraftChangeEntry[] = [];
-  const sizeName = state.sizes.find((s) => s.id === activeSizeId)?.name ?? "Large";
+  const sizeName = state.sizes.find((s) => s.id === activeSizeId)?.name ?? "";
 
   for (const r of state.ingredientsBySize[activeSizeId] ?? []) {
     if (isEditIngredientChanged(r)) {
@@ -270,7 +171,7 @@ export function collectDraftChanges(
       entries.push({
         id: r.id,
         category: "ingredient",
-        label: `${shortName} · ${sizeName}`,
+        label: sizeName ? `${shortName} · ${sizeName}` : shortName,
         diffText:
           r.baselineQty !== undefined
             ? `${r.baselineQty} → ${r.qty} ${r.unit}`
@@ -291,4 +192,17 @@ export function collectDraftChanges(
   });
 
   return entries;
+}
+
+/** Allergens on a size's lines now vs the live version: what was added or removed. */
+export function allergenChanges(rows: EditDraftIngredientRow[], liveRows: EditDraftIngredientRow[] | null) {
+  const names = (list: EditDraftIngredientRow[]) =>
+    new Set(list.map((r) => r.allergen?.trim()).filter((a): a is string => Boolean(a)));
+  if (!liveRows) return { added: [] as string[], removed: [] as string[] };
+  const now = names(rows);
+  const before = names(liveRows);
+  return {
+    added: [...now].filter((a) => !before.has(a)),
+    removed: [...before].filter((a) => !now.has(a)),
+  };
 }

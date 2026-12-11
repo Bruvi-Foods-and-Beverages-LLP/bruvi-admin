@@ -136,7 +136,7 @@ export default function OrderRefundPage({ params }: PageProps) {
 
   if (isLoading && !selectedOrder) {
     return (
-      <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+      <div className="w-full flex flex-col gap-6 pb-12">
         <div className="flex flex-col gap-2">
           <Skeleton className="h-4 w-48 rounded" />
           <Skeleton className="h-10 w-96 rounded" />
@@ -157,7 +157,7 @@ export default function OrderRefundPage({ params }: PageProps) {
 
   if (error || !selectedOrder) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 gap-4 max-w-[1136px] mx-auto text-center">
+      <div className="w-full flex flex-col items-center justify-center py-24 gap-4 text-center">
         <h2 className="text-heading-m text-[#0f2340]">Order Not Found</h2>
         <p className="text-body-s text-[#3f4b5e] max-w-md">
           Could not locate order details for &ldquo;{orderId}&rdquo;.
@@ -247,7 +247,7 @@ export default function OrderRefundPage({ params }: PageProps) {
   const selectedCount = selectedLines.length;
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-16">
+    <div className="w-full flex flex-col gap-6 pb-16">
       {/* 1. Header Frame (Figma 225:101873, 1136x62) */}
       <div className="flex flex-col gap-1 w-full">
         {/* Breadcrumbs (Figma 225:101874) */}

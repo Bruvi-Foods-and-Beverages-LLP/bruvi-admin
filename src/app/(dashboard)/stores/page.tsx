@@ -130,7 +130,7 @@ export default function StoresPage() {
   }, [searchQuery, selectedCity, selectedStatus, resetStorePager]);
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+    <div className="w-full flex flex-col gap-6 pb-12">
       {/* 1. Page Header (Figma 225:86144) */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 w-full">
         <div className="flex flex-col gap-1">

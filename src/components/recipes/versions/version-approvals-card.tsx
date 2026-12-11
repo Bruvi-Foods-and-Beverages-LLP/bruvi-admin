@@ -11,6 +11,9 @@ interface VersionApprovalsCardProps {
   methodNotice: string;
   onRequestChanges?: () => void;
   onApprove?: () => void;
+  versionLabel: string;
+  canApprove: boolean;
+  isBusy?: boolean;
 }
 
 /**
@@ -24,6 +27,9 @@ export function VersionApprovalsCard({
   methodNotice,
   onRequestChanges,
   onApprove,
+  versionLabel,
+  canApprove,
+  isBusy = false,
 }: VersionApprovalsCardProps) {
   return (
     <div className="w-full rounded-[16px] border border-border bg-surface p-5 flex flex-col gap-4 shadow-2xs select-none">
@@ -34,6 +40,7 @@ export function VersionApprovalsCard({
       <div className="flex flex-col gap-3">
         {items.map((approval) => {
           const isApproved = approval.status === "APPROVED";
+          const isRejected = approval.status === "REJECTED";
 
           return (
             <div
@@ -58,8 +65,13 @@ export function VersionApprovalsCard({
                     {approval.name}
                   </span>
                   <span className="text-caption text-text-secondary truncate">
-                    {approval.dateText}
+                    {[approval.role, approval.dateText].filter(Boolean).join(" · ")}
                   </span>
+                  {approval.comments && (
+                    <span className="text-caption text-text-secondary italic line-clamp-2">
+                      “{approval.comments}”
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -69,6 +81,10 @@ export function VersionApprovalsCard({
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-pill bg-[#DCFCE7] text-[#15803D] text-caption-bold">
                     <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>Approved</span>
+                  </span>
+                ) : isRejected ? (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-pill bg-error-surface text-error text-caption-bold">
+                    Changes requested
                   </span>
                 ) : (
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-pill bg-warning-surface text-warning text-caption-bold">
@@ -86,11 +102,17 @@ export function VersionApprovalsCard({
         {methodNotice}
       </div>
 
+      {items.length === 0 && (
+        <p className="text-caption text-text-secondary">No sign-offs yet.</p>
+      )}
+
       {/* Action Buttons (Figma Frame 474:230495) */}
+      {canApprove && (
       <div className="pt-1 flex items-center gap-2">
         <button
           type="button"
           onClick={onRequestChanges}
+          disabled={isBusy}
           className="flex-1 h-10 px-3 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label inline-flex items-center justify-center transition-colors cursor-pointer select-none"
         >
           <span>Request changes</span>
@@ -99,11 +121,13 @@ export function VersionApprovalsCard({
         <button
           type="button"
           onClick={onApprove}
+          disabled={isBusy}
           className="flex-1 h-10 px-3 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold inline-flex items-center justify-center transition-colors cursor-pointer select-none shadow-2xs"
         >
-          <span>Approve v5</span>
+          <span>{isBusy ? "Saving…" : `Approve ${versionLabel}`}</span>
         </button>
       </div>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   CategoryMetric,
 } from "@/types/catalog";
 import { CatalogApi } from "@/lib/api/catalog";
+import { slugifyCity } from "@/lib/utils/pricing-columns";
 
 export interface CellChange {
   productId: string;
@@ -31,6 +32,7 @@ interface PricingState {
   changedCells: Record<string, number>;
   originalCells: Record<string, number>;
   isBulkAdjustOpen: boolean;
+  includeGst: boolean;
 }
 
 const initialState: PricingState = {
@@ -46,6 +48,7 @@ const initialState: PricingState = {
   changedCells: {},
   originalCells: {},
   isBulkAdjustOpen: false,
+  includeGst: false,
 };
 
 export const fetchPricingData = createAsyncThunk(
@@ -54,16 +57,16 @@ export const fetchPricingData = createAsyncThunk(
     try {
       const [productsRes, cityRulesRes, overridesRes, categoriesRes] = await Promise.all([
         CatalogApi.getProducts({ limit: 100 }),
-        CatalogApi.getCityPriceRules(),
-        CatalogApi.getStoreOverrides(),
-        CatalogApi.getCategoryMetrics(),
+        CatalogApi.getCityPriceRules().catch(() => []),
+        CatalogApi.getStoreOverrides().catch(() => []),
+        CatalogApi.getCategoryMetrics().catch(() => []),
       ]);
 
       return {
-        products: productsRes.items,
-        cityRules: cityRulesRes,
-        overrides: overridesRes,
-        categories: categoriesRes,
+        products: Array.isArray(productsRes?.items) ? productsRes.items : [],
+        cityRules: Array.isArray(cityRulesRes) ? cityRulesRes : [],
+        overrides: Array.isArray(overridesRes) ? overridesRes : [],
+        categories: Array.isArray(categoriesRes) ? categoriesRes : [],
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load pricing data";
@@ -82,15 +85,20 @@ export const publishPricingChanges = createAsyncThunk(
     { getState, dispatch, rejectWithValue }
   ) => {
     try {
-      const state = getState() as { pricing: PricingState };
+      const state = getState() as {
+        pricing: PricingState;
+        stores?: { stores?: Array<{ id: string; city?: string; cityName?: string }> };
+      };
       const { changedCells, products, overrides } = state.pricing;
+      const allStores = state.stores?.stores ?? [];
 
       const basePriceUpdates: NonNullable<PublishPricingBatchPayload["basePriceUpdates"]> = [];
       const storeOverridesUpdates: NonNullable<PublishPricingBatchPayload["storeOverrides"]> = [];
 
-      // Find all outlets to know their city
       for (const [key, newRupees] of Object.entries(changedCells)) {
-        const [productId, columnKey] = key.split(":");
+        const splitIdx = key.indexOf(":");
+        const productId = splitIdx >= 0 ? key.slice(0, splitIdx) : key;
+        const columnKey = splitIdx >= 0 ? key.slice(splitIdx + 1) : "";
         const product = products.find((p) => p.id === productId);
         if (!product) continue;
 
@@ -103,38 +111,49 @@ export const publishPricingChanges = createAsyncThunk(
             scheduledPricePaise: payload.isScheduled ? newPaise : null,
             scheduledPriceDate: payload.isScheduled ? payload.scheduledDate : null,
           });
-        } else if (columnKey === "mumbai") {
-          // Find store overrides or city outlets
-          // For store overrides matching Mumbai outlets:
-          const mumbaiOutlets = overrides
-            .filter((o) => o.outlets?.city?.toLowerCase() === "mumbai" || o.city?.toLowerCase() === "mumbai")
+        } else if (columnKey.startsWith("city:")) {
+          const targetSlug = columnKey.slice(5);
+          const matchedFromStores = allStores
+            .filter((s) => slugifyCity(s.cityName || s.city || "") === targetSlug)
+            .map((s) => s.id);
+          const matchedFromOverrides = overrides
+            .filter((o) => slugifyCity(o.outlets?.city || o.city || "") === targetSlug)
             .map((o) => o.outletId);
 
-          if (mumbaiOutlets.length > 0) {
-            for (const outletId of Array.from(new Set(mumbaiOutlets))) {
-              storeOverridesUpdates.push({
-                outletId,
-                productId,
-                overridePricePaise: newPaise,
-                isAvailable: true,
-              });
-            }
-          }
-        } else if (columnKey === "app" || columnKey === "kiosk") {
-          // Channel specific update or store overrides
-          for (const o of overrides.filter((ov) => ov.productId === productId)) {
+          const targetOutlets = Array.from(new Set([...matchedFromStores, ...matchedFromOverrides]));
+          for (const outletId of targetOutlets) {
             storeOverridesUpdates.push({
-              outletId: o.outletId,
+              outletId,
               productId,
               overridePricePaise: newPaise,
               isAvailable: true,
-              channelCounter: true,
-              channelKiosk: columnKey === "kiosk" ? true : o.channelKiosk ?? true,
-              channelApp: columnKey === "app" ? true : o.channelApp ?? true,
-              channelQr: true,
+            });
+          }
+        } else if (columnKey === "app" || columnKey === "kiosk") {
+          const productOverrides = overrides.filter((ov) => ov.productId === productId);
+          const targetOutlets =
+            productOverrides.length > 0
+              ? Array.from(new Set(productOverrides.map((ov) => ov.outletId)))
+              : allStores.map((s) => s.id);
+
+          for (const outletId of targetOutlets) {
+            const existing = productOverrides.find((ov) => ov.outletId === outletId);
+            storeOverridesUpdates.push({
+              outletId,
+              productId,
+              overridePricePaise: newPaise,
+              isAvailable: true,
+              channelCounter: existing?.channelCounter ?? true,
+              channelKiosk: columnKey === "kiosk" ? true : existing?.channelKiosk ?? true,
+              channelApp: columnKey === "app" ? true : existing?.channelApp ?? true,
+              channelQr: existing?.channelQr ?? true,
             });
           }
         }
+      }
+
+      if (basePriceUpdates.length === 0 && storeOverridesUpdates.length === 0) {
+        return rejectWithValue("No matching stores found to apply these price overrides.");
       }
 
       await CatalogApi.publishPricingBatch({
@@ -163,6 +182,9 @@ export const pricingSlice = createSlice({
     },
     setBulkAdjustOpen: (state, action: PayloadAction<boolean>) => {
       state.isBulkAdjustOpen = action.payload;
+    },
+    setIncludeGst: (state, action: PayloadAction<boolean>) => {
+      state.includeGst = action.payload;
     },
     updateCellPrice: (
       state,
@@ -212,20 +234,36 @@ export const pricingSlice = createSlice({
           continue;
         }
 
-        const currentRupees = product.basePriceRupees || Math.round(product.basePricePaise / 100);
-        let newPrice = currentRupees;
+        const baseRupees = product.basePriceRupees || Math.round(product.basePricePaise / 100);
+        const key = `${product.id}:${targetColumn}`;
+        const originalRupees = state.originalCells[key] ?? baseRupees;
+        const startingRupees = state.changedCells[key] ?? originalRupees;
+        let newPrice = startingRupees;
 
         if (adjustType === "ADD_FLAT") {
-          newPrice = Math.max(1, currentRupees + adjustValue);
+          newPrice = Math.max(1, startingRupees + adjustValue);
         } else if (adjustType === "PERCENTAGE") {
-          newPrice = Math.max(1, Math.round(currentRupees * (1 + adjustValue / 100)));
+          newPrice = Math.max(1, Math.round(startingRupees * (1 + adjustValue / 100)));
         }
 
-        const key = `${product.id}:${targetColumn}`;
-        if (state.originalCells[key] === undefined) {
-          state.originalCells[key] = currentRupees;
+        if (targetColumn === "base") {
+          for (const existingKey of Object.keys(state.changedCells)) {
+            if (existingKey.startsWith(`${product.id}:city:`)) {
+              delete state.changedCells[existingKey];
+              delete state.originalCells[existingKey];
+            }
+          }
         }
-        state.changedCells[key] = newPrice;
+
+        if (newPrice === originalRupees) {
+          delete state.changedCells[key];
+          delete state.originalCells[key];
+        } else {
+          if (state.originalCells[key] === undefined) {
+            state.originalCells[key] = originalRupees;
+          }
+          state.changedCells[key] = newPrice;
+        }
       }
     },
     discardChanges: (state) => {
@@ -277,6 +315,7 @@ export const {
   setSearchQuery,
   setSelectedCategory,
   setBulkAdjustOpen,
+  setIncludeGst,
   updateCellPrice,
   applyBulkAdjust,
   discardChanges,

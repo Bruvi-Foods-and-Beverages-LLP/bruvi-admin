@@ -1,25 +1,33 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
-import {
-  MarketingState,
-  MarketingTab,
-  CampaignListItem,
-} from "@/types/marketing";
+import { MarketingState, MarketingTab } from "@/types/marketing";
 import {
   MarketingApi,
-  FALLBACK_MARKETING_OVERVIEW,
-  FALLBACK_CAMPAIGNS_LIST,
+  getDynamicDateContext,
+  type CreateMarketingCampaignPayload,
 } from "@/lib/api/marketing";
+
+const dateCtx = getDynamicDateContext();
 
 const initialState: MarketingState = {
   activeTab: "overview",
-  kpis: FALLBACK_MARKETING_OVERVIEW.kpis,
-  timelineEvents: FALLBACK_MARKETING_OVERVIEW.timelineEvents,
-  liveCampaigns: FALLBACK_MARKETING_OVERVIEW.liveCampaigns,
-  channelPerformance: FALLBACK_MARKETING_OVERVIEW.channelPerformance,
-  campaignsList: FALLBACK_CAMPAIGNS_LIST,
-  selectedMonth: FALLBACK_MARKETING_OVERVIEW.selectedMonth,
-  currentDay: FALLBACK_MARKETING_OVERVIEW.currentDay,
-  totalDaysInMonth: FALLBACK_MARKETING_OVERVIEW.totalDaysInMonth,
+  kpis: {
+    activeCampaigns: 0,
+    activeCampaignsLive: 0,
+    activeCampaignsScheduled: 0,
+    revenueMtd: "₹0",
+    revenueMtdDelta: "Loading campaign metrics...",
+    openRate: "0.0%",
+    openRateDelta: "—",
+    couponRedemption: "0.0%",
+    couponRedemptionDelta: "—",
+  },
+  timelineEvents: [],
+  liveCampaigns: [],
+  channelPerformance: [],
+  campaignsList: [],
+  selectedMonth: dateCtx.selectedMonth,
+  currentDay: dateCtx.currentDay,
+  totalDaysInMonth: dateCtx.totalDaysInMonth,
   isCreateCampaignOpen: false,
   isLoading: false,
   error: null,
@@ -27,22 +35,26 @@ const initialState: MarketingState = {
 
 export const fetchMarketingOverview = createAsyncThunk(
   "marketing/fetchOverview",
-  async () => {
-    return await MarketingApi.getOverview();
+  async (month?: string) => {
+    return await MarketingApi.getOverview(month);
   },
 );
 
 export const fetchMarketingCampaigns = createAsyncThunk(
   "marketing/fetchCampaigns",
   async () => {
-    return await MarketingApi.getCampaigns();
+    const res = await MarketingApi.getCampaigns({ page: 1, limit: 50 });
+    return res.items;
   },
 );
 
 export const createMarketingCampaign = createAsyncThunk(
   "marketing/createCampaign",
-  async (payload: Partial<CampaignListItem>) => {
-    return await MarketingApi.createCampaign(payload);
+  async (payload: CreateMarketingCampaignPayload, { dispatch }) => {
+    const created = await MarketingApi.createCampaign(payload);
+    void dispatch(fetchMarketingOverview());
+    void dispatch(fetchMarketingCampaigns());
+    return created;
   },
 );
 
@@ -62,7 +74,6 @@ export const marketingSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Overview
       .addCase(fetchMarketingOverview.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -81,13 +92,10 @@ export const marketingSlice = createSlice({
         state.isLoading = false;
         state.error = action.error.message || "Failed to load marketing overview";
       })
-      // Campaigns List
       .addCase(fetchMarketingCampaigns.fulfilled, (state, action) => {
         state.campaignsList = action.payload;
       })
-      // Create Campaign
-      .addCase(createMarketingCampaign.fulfilled, (state, action) => {
-        state.campaignsList.unshift(action.payload);
+      .addCase(createMarketingCampaign.fulfilled, (state) => {
         state.isCreateCampaignOpen = false;
       });
   },
@@ -100,4 +108,3 @@ export const {
 } = marketingSlice.actions;
 
 export default marketingSlice.reducer;
-

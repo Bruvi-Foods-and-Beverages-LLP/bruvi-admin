@@ -6,7 +6,7 @@ import { LocationPinIcon } from "@/components/icons";
 
 export default function DispatchPage() {
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="w-full space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center space-x-2">

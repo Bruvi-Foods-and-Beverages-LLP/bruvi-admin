@@ -1,21 +1,21 @@
 "use client";
 
+import { isWholeStockUnit } from "@/lib/inventory/stock-units";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BruviIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select } from "@/components/ui/select";
 import {
   InventoryModuleHeader,
   InventoryTabBar,
 } from "@/components/inventory/inventory-header-and-tabs";
-import {
-  INDIRANAGAR_STOCK_ITEMS,
-  INVENTORY_BRANCHES,
-  RECENT_ADJUSTMENTS,
-} from "@/lib/inventory/mock-inventory-data";
-import { AdjustmentReason, RecentAdjustmentItem } from "@/types/inventory";
+import { InventoryEmptyState, InventoryQueryState } from "@/components/inventory/inventory-query-state";
+import { useOperations, useStock, useStockCommand, useStockLocations, type Balance, type Operation } from "@/lib/inventory/stock-forms";
+import type { AdjustmentReason } from "@/types/inventory";
+import { useAuthStore } from "@/stores/use-auth-store";
 import { cn } from "@/lib/utils/cn";
 
 const REASONS: AdjustmentReason[] = [
@@ -25,90 +25,84 @@ const REASONS: AdjustmentReason[] = [
   "Theft / loss",
 ];
 
-export function StockAdjustmentView({
-  initialStoreId = "indiranagar",
-  initialItemId = "ing-oat-1l",
-}: {
-  initialStoreId?: string;
-  initialItemId?: string;
+export function StockAdjustmentView({initialStoreId, initialItemId}: {initialStoreId?: string; initialItemId?: string}) {
+  const {location, permissions, loading, error} = useStockLocations(initialStoreId);
+  const stock = useStock(location?.id);
+  const history = useOperations("adjust", location?.id, !!location);
+  const [choice, selectItem] = React.useState(initialItemId);
+  const items = stock.data ?? [];
+  const selectedItem = choice ? items.find(i => i.ingredient_id === choice) : items[0];
+  if (!location || !selectedItem) {
+    if (loading || (location && stock.isPending) || error || stock.error) {
+      return (
+        <InventoryQueryState
+          title="Adjust stock"
+          tab="store-stock"
+          error={error || stock.error}
+        />
+      );
+    }
+    return (
+      <div className="w-full flex flex-col gap-6 pb-12">
+        <InventoryModuleHeader breadcrumb="Inventory / Store stock" title="Adjust stock" />
+        <InventoryTabBar active="store-stock" />
+        <Card className="rounded-[16px] shadow-none p-5">
+          <InventoryEmptyState
+            icon="parcel"
+            title="No stock item selected"
+            description="Select an active ingredient from Store stock to record a manual adjustment."
+            actionLabel="View store stock"
+            actionHref="/inventory/store-stock"
+          />
+        </Card>
+      </div>
+    );
+  }
+  return <AdjustmentForm key={location.id + selectedItem.ingredient_id + ":" + selectedItem.version} branch={location} items={items} selectedItem={selectedItem} selectItem={selectItem} canWrite={!!permissions?.write} canApprove={!!permissions?.approve} history={history.data ?? []} historyStatus={history.error?.message ?? (history.isPending ? "Loading history…" : "")}/>;
+}
+
+function AdjustmentForm({branch, items, selectedItem, selectItem, canWrite, canApprove, history, historyStatus}: {
+  branch:{id:string; name:string; code:string}; items:Balance[]; selectedItem:Balance; selectItem:(id:string)=>void;
+  canWrite:boolean; canApprove:boolean; history:Operation[]; historyStatus:string;
 }) {
   const router = useRouter();
-  const branch =
-    INVENTORY_BRANCHES.find((b) => b.id === initialStoreId) ??
-    INVENTORY_BRANCHES[0];
-
-  const [selectedItemId, setSelectedItemId] = React.useState(initialItemId);
-  const selectedItem =
-    INDIRANAGAR_STOCK_ITEMS.find((i) => i.id === selectedItemId) ??
-    INDIRANAGAR_STOCK_ITEMS[1];
-
-  const [newCount, setNewCount] = React.useState<string>("1");
-  const [reason, setReason] =
-    React.useState<AdjustmentReason>("Damaged / leaking");
-  const [note, setNote] = React.useState(
-    "1 carton split at the seam in the bar chiller — found at opening, contents discarded.",
-  );
-  const [photos, setPhotos] = React.useState<string[]>(["IMG_0912"]);
-  const [history, setHistory] =
-    React.useState<RecentAdjustmentItem[]>(RECENT_ADJUSTMENTS);
-  const [savedBanner, setSavedBanner] = React.useState<string | null>(null);
-
-  const parsedNewCount = Number.isNaN(parseFloat(newCount))
-    ? selectedItem.onHand
-    : parseFloat(newCount);
-  const delta = Number((parsedNewCount - selectedItem.onHand).toFixed(2));
-  const valueDeltaInr = Math.round(delta * selectedItem.unitCostInr);
-  const newCover =
-    selectedItem.usePerDay > 0
-      ? Math.max(0, parsedNewCount / selectedItem.usePerDay)
-      : 0;
-  const requiresNote =
-    reason === "Damaged / leaking" || reason === "Theft / loss";
+  const command = useStockCommand();
+  const actorId = useAuthStore(s => s.user?.id);
+  const [showAll,setShowAll] = React.useState(false);
+  const [newCount, setNewCount] = React.useState(String(selectedItem.on_hand));
+  const [reason, setReason] = React.useState<AdjustmentReason>("Damaged / leaking");
+  const [note, setNote] = React.useState("");
+  const [savedBanner,setSavedBanner] = React.useState("");
+  const parsedNewCount = newCount.trim() ? Number(newCount) : selectedItem.on_hand;
+  const delta = Number((parsedNewCount - selectedItem.on_hand).toFixed(3));
+  const valueDeltaInr = Math.round(delta * selectedItem.unit_cost_paise) / 100;
+  const requiresNote = reason === "Damaged / leaking" || reason === "Theft / loss";
   const needsApproval = Math.abs(valueDeltaInr) >= 500;
-  const isDirty = delta !== 0;
-
-  const handleSelectItem = (id: string) => {
-    setSelectedItemId(id);
-    const nextItem =
-      INDIRANAGAR_STOCK_ITEMS.find((i) => i.id === id) ?? selectedItem;
-    setNewCount(String(Math.max(0, nextItem.onHand - 1)));
-    setSavedBanner(null);
-  };
-
+  const isDirty = Number.isFinite(delta) && delta !== 0 && parsedNewCount >= 0 && (!isWholeStockUnit(selectedItem.unit) || Number.isInteger(parsedNewCount));
+  const stockLink = `/inventory/store-stock?store=${branch.id}`;
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (requiresNote && !note.trim()) return;
-    const sign = delta > 0 ? "+" : "";
-    setHistory((prev) => [
-      {
-        id: `adj-${Date.now()}`,
-        title: `${selectedItem.name} ${sign}${delta} ${selectedItem.unit}`,
-        meta: `Just now · ${reason.split(" /")[0]} · Kavya R.`,
-        valueDeltaInr,
-      },
-      ...prev,
-    ]);
-    setSavedBanner(
-      `Saved ${selectedItem.name} (${sign}${delta} ${selectedItem.unit}) · ₹${Math.abs(valueDeltaInr)}`,
-    );
+    if (!canWrite || command.isPending || !isDirty || (requiresNote && !note.trim())) return;
+    command.mutate({action:"adjust",location_id:branch.id, reason,note:note.trim(),lines:[{ingredient_id:selectedItem.ingredient_id,quantity:delta,expected_version:selectedItem.version}]},{
+      onSuccess: result => setSavedBanner(result.status === "pending" ? "Adjustment submitted for approval." : "Adjustment posted."),
+    });
   };
-
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+    <div className="w-full flex flex-col gap-6 pb-12">
       <InventoryModuleHeader
         breadcrumb={`Inventory / Store stock / ${branch.name}`}
         title="Adjust stock"
         actions={
           <>
             <Button asChild variant="workspace" size="compact">
-              <Link href="/inventory/store-stock">View history</Link>
+              <Link href="#adjustment-history" onClick={() => setShowAll(true)}>View history</Link>
             </Button>
             <Button
               size="compact"
               onClick={() => {
-                setNewCount(String(selectedItem.onHand));
+                setNewCount(String(selectedItem.on_hand));
                 setNote("");
-                setSavedBanner(null);
+                setSavedBanner("");
               }}
             >
               New adjustment
@@ -119,11 +113,12 @@ export function StockAdjustmentView({
 
       <InventoryTabBar active="store-stock" />
 
+      {command.error && <p role="alert" className="text-error">{command.error.message}</p>}
       {savedBanner && (
-        <div className="rounded-xl border border-success/30 bg-success-surface px-4 py-3 text-[13px] font-bold text-success flex items-center justify-between">
+        <div className="rounded-[12px] border border-success/30 bg-success-surface px-4 py-3 text-[13px] font-bold text-success flex items-center justify-between">
           <span>{savedBanner}</span>
           <Link
-            href="/inventory/store-stock"
+            href={stockLink}
             className="underline underline-offset-2"
           >
             Back to Store stock
@@ -131,9 +126,9 @@ export function StockAdjustmentView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1.45fr_1fr] gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-6 items-start">
         {/* Left: Adjustment Form */}
-        <Card className="p-6">
+        <Card className="rounded-[16px] shadow-none p-6">
           <form onSubmit={handleSave} className="flex flex-col gap-5">
             <div>
               <h2 className="font-sans text-[16px] font-extrabold text-text">
@@ -147,20 +142,21 @@ export function StockAdjustmentView({
 
             {/* Item Selector */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-[13px] font-bold text-text">Item</label>
-              <div className="relative">
-                <select
-                  value={selectedItem.id}
-                  onChange={(e) => handleSelectItem(e.target.value)}
-                  className="h-12 w-full rounded-xl border border-border-input bg-white px-4 text-[14px] font-bold text-text focus:outline-none focus:ring-2 focus:ring-focus cursor-pointer"
-                >
-                  {INDIRANAGAR_STOCK_ITEMS.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.brandSpec} ({item.sku})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <label htmlFor="adjust-item-select" className="text-[13px] font-bold text-text">
+                Item
+              </label>
+              <Select
+                id="adjust-item-select"
+                selectSize="default"
+                value={selectedItem.ingredient_id}
+                onChange={(e) => selectItem(e.target.value)}
+              >
+                {items.map((item) => (
+                  <option key={item.ingredient_id} value={item.ingredient_id}>
+                    {item.name} ({item.sku})
+                  </option>
+                ))}
+              </Select>
             </div>
 
             {/* 3-Up Numeric Strip */}
@@ -169,16 +165,16 @@ export function StockAdjustmentView({
                 <span className="text-[12px] font-bold text-text">
                   Current on hand
                 </span>
-                <div className="h-12 px-3.5 rounded-xl bg-background-subtle border border-border flex items-center justify-between">
-                  <span className="text-[16px] font-extrabold text-text tnum">
-                    {selectedItem.onHand}
+                <div className="h-12 px-3.5 rounded-[12px] bg-background-subtle border border-border flex items-center justify-between">
+                  <span className="font-display text-[16px] font-extrabold text-text tnum">
+                    {selectedItem.on_hand}
                   </span>
-                  <span className="text-[12px] font-medium text-text-muted">
-                    {selectedItem.unit}s
+                  <span className="text-[12px] font-medium text-text-muted lowercase">
+                    {selectedItem.unit}
                   </span>
                 </div>
                 <span className="text-[11px] text-text-muted">
-                  Counted {selectedItem.countedAt.toLowerCase()} by Arjun S.
+                  {selectedItem.updated_at ? `Updated ${new Date(selectedItem.updated_at).toLocaleString()}` : "No movements yet"}
                 </span>
               </div>
 
@@ -189,24 +185,24 @@ export function StockAdjustmentView({
                 >
                   New count
                 </label>
-                <div className="h-12 px-3.5 rounded-xl bg-white border-2 border-primary flex items-center justify-between focus-within:ring-2 focus-within:ring-focus-halo">
+                <div className="h-12 px-3.5 rounded-[12px] bg-white border-2 border-primary flex items-center justify-between focus-within:ring-2 focus-within:ring-focus-halo">
                   <input
                     id="new-count-input"
                     type="number"
                     min={0}
-                    step={selectedItem.wholeUnitsOnly ? 1 : 0.1}
+                    step={isWholeStockUnit(selectedItem.unit) ? 1 : 0.001}
                     value={newCount}
                     onChange={(e) => setNewCount(e.target.value)}
-                    className="w-full bg-transparent text-[16px] font-extrabold text-text tnum focus:outline-none"
+                    className="w-full bg-transparent font-display text-[16px] font-extrabold text-text tnum focus:outline-none"
                   />
-                  <span className="text-[12px] font-medium text-text-muted shrink-0 ml-2">
-                    {selectedItem.unit}s
+                  <span className="text-[12px] font-medium text-text-muted shrink-0 ml-2 lowercase">
+                    {selectedItem.unit}
                   </span>
                 </div>
                 <span className="text-[11px] text-text-muted">
-                  {selectedItem.wholeUnitsOnly
-                    ? `Whole ${selectedItem.unit}s only`
-                    : `Decimals allowed (${selectedItem.unit})`}
+                  {isWholeStockUnit(selectedItem.unit)
+                    ? `Whole ${selectedItem.unit.toLowerCase()} only`
+                    : `Decimals allowed (${selectedItem.unit.toLowerCase()})`}
                 </span>
               </div>
 
@@ -214,7 +210,7 @@ export function StockAdjustmentView({
                 <span className="text-[12px] font-bold text-text">Change</span>
                 <div
                   className={cn(
-                    "h-12 px-3.5 rounded-xl flex items-center justify-center text-[14px] font-extrabold tnum",
+                    "h-12 px-3.5 rounded-[12px] flex items-center justify-center text-[14px] font-extrabold tnum",
                     delta < 0
                       ? "bg-error-surface text-error"
                       : delta > 0
@@ -224,10 +220,10 @@ export function StockAdjustmentView({
                 >
                   {delta === 0
                     ? "No change"
-                    : `${delta > 0 ? "+" : "−"}${Math.abs(delta)} ${selectedItem.unit} · ${valueDeltaInr < 0 ? "−" : "+"}₹${Math.abs(valueDeltaInr).toLocaleString("en-IN")}`}
+                    : `${delta > 0 ? "+" : "−"}${Math.abs(delta)} ${selectedItem.unit.toLowerCase()} · ${valueDeltaInr < 0 ? "−" : "+"}₹${Math.abs(valueDeltaInr).toLocaleString("en-IN")}`}
                 </div>
                 <span className="text-[11px] text-text-muted tnum">
-                  At cost ₹{selectedItem.unitCostInr} / {selectedItem.unit}
+                  At cost ₹{selectedItem.unit_cost_paise / 100} / {selectedItem.unit.toLowerCase()}
                 </span>
               </div>
             </div>
@@ -244,7 +240,7 @@ export function StockAdjustmentView({
                       type="button"
                       onClick={() => setReason(r)}
                       className={cn(
-                        "h-10 px-3 rounded-xl border text-[12px] font-bold flex items-center gap-2 transition-all cursor-pointer",
+                        "h-10 px-3 rounded-[12px] border text-[12px] font-bold flex items-center gap-2 transition-all cursor-pointer",
                         active
                           ? "border-primary border-2 bg-white text-text"
                           : "border-border bg-white text-text-secondary hover:bg-background-subtle",
@@ -285,7 +281,7 @@ export function StockAdjustmentView({
                   onChange={(e) => setNote(e.target.value)}
                   required={requiresNote}
                   placeholder="Describe what happened..."
-                  className="w-full rounded-xl border border-border-input bg-white p-3 text-[13px] text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-focus"
+                  className="w-full rounded-[12px] border border-border-input bg-white p-3 text-[13px] text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-focus"
                 />
                 <span className="text-[11px] text-text-muted">
                   Required for Damaged and Theft / loss
@@ -295,22 +291,8 @@ export function StockAdjustmentView({
               <div className="flex flex-col gap-1.5">
                 <span className="text-[13px] font-bold text-text">Photo</span>
                 <div className="flex items-center gap-2">
-                  {photos.slice(0, 1).map((p) => (
-                    <div
-                      key={p}
-                      className="h-[74px] w-16 rounded-xl bg-surface-warm border border-border flex flex-col items-center justify-end p-1.5"
-                    >
-                      <span className="text-[10px] font-bold text-text truncate w-full text-center">
-                        {p}
-                      </span>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPhotos((prev) => [...prev, `IMG_09${12 + prev.length}`])
-                    }
-                    className="h-[74px] w-16 rounded-xl border border-dashed border-border-input bg-white hover:bg-background-subtle flex flex-col items-center justify-center gap-0.5 text-[12px] font-bold text-text-muted cursor-pointer"
+                  <button type="button" disabled title="Photo attachments are unavailable"
+                    className="h-[74px] w-16 rounded-[12px] border border-dashed border-border-input bg-white hover:bg-background-subtle flex flex-col items-center justify-center gap-0.5 text-[12px] font-bold text-text-muted disabled:opacity-60"
                   >
                     <span className="text-[16px] leading-none">+</span>
                     <span>Add</span>
@@ -336,14 +318,14 @@ export function StockAdjustmentView({
                   type="button"
                   variant="workspace"
                   size="compact"
-                  onClick={() => router.push("/inventory/store-stock")}
+                  onClick={() => router.push(stockLink)}
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
                   size="compact"
-                  disabled={!isDirty || (requiresNote && !note.trim())}
+                  disabled={!canWrite || command.isPending || !isDirty || (requiresNote && !note.trim())}
                 >
                   Save adjustment · {valueDeltaInr < 0 ? "−" : "+"}₹
                   {Math.abs(valueDeltaInr).toLocaleString("en-IN")}
@@ -354,8 +336,8 @@ export function StockAdjustmentView({
         </Card>
 
         {/* Right: Impact & Recent Adjustments */}
-        <div className="flex flex-col gap-5">
-          <Card className="p-5 flex flex-col gap-4">
+        <div className="flex flex-col gap-4">
+          <Card className="rounded-[16px] shadow-none p-5 flex flex-col gap-4">
             <h2 className="font-sans text-[16px] font-extrabold text-text">
               Impact
             </h2>
@@ -374,30 +356,32 @@ export function StockAdjustmentView({
               </span>
             </div>
 
-            <div className="flex flex-col gap-2 text-[13px]">
+            <div className="flex flex-col gap-2 text-[14px]">
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">On hand</span>
                 <span className="font-bold text-text tnum">
-                  {selectedItem.onHand} → {parsedNewCount} {selectedItem.unit}
+                  {selectedItem.on_hand} → {parsedNewCount} {selectedItem.unit.toLowerCase()}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">Days of cover</span>
-                <span className="font-bold text-error tnum">
-                  {selectedItem.coverDays.toFixed(1)} → {newCover.toFixed(1)} d
+                <span className="font-bold text-text tnum">
+                  {selectedItem.use_per_day && selectedItem.use_per_day > 0
+                    ? `${(parsedNewCount / selectedItem.use_per_day).toFixed(1)} d`
+                    : "—"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">Logged as</span>
                 <span className="font-bold text-text">
-                  Waste · {reason.split(" /")[0]}
+                  Adjustment · {reason.split(" /")[0]}
                 </span>
               </div>
             </div>
 
             <div
               className={cn(
-                "rounded-xl px-3.5 py-2.5 text-[12px] font-bold flex items-center gap-2",
+                "rounded-[12px] px-3.5 py-2.5 text-[12px] font-bold flex items-center gap-2",
                 needsApproval
                   ? "bg-warning-surface text-warning"
                   : "bg-success-surface text-success",
@@ -411,49 +395,51 @@ export function StockAdjustmentView({
               </span>
             </div>
 
-            <div className="rounded-xl bg-info-surface text-info px-3.5 py-2.5 text-[12px] font-bold flex items-center gap-2">
-              <BruviIcon name="parcel" size={15} />
-              <span>TR-0882 brings 12 cartons · ETA 1:45 pm</span>
-            </div>
           </Card>
 
-          <Card className="p-5 flex flex-col gap-3.5">
+          <Card id="adjustment-history" className="rounded-[16px] shadow-none p-5 flex flex-col gap-3.5">
             <div className="flex items-center justify-between">
               <h2 className="font-sans text-[16px] font-extrabold text-text">
                 Recent adjustments
               </h2>
-              <Link
-                href="/inventory/store-stock"
-                className="text-[12px] font-bold text-primary hover:text-primary-pressed"
-              >
-                All →
-              </Link>
+              <button type="button" onClick={() => setShowAll(!showAll)} className="text-[14px] font-bold text-primary hover:text-primary-pressed cursor-pointer">{showAll ? "Recent" : "All →"}</button>
             </div>
             <div className="flex flex-col divide-y divide-border">
-              {history.slice(0, 4).map((adj) => (
+              {!history.length && (
+                <InventoryEmptyState
+                  compact
+                  icon="parcel"
+                  title="No adjustments yet"
+                  description={historyStatus || "Manual adjustments at this store will appear here."}
+                />
+              )}
+              {(showAll ? history : history.slice(0, 4)).map((adj) => {
+                const amount = adj.lines.reduce((sum,l) => sum + l.quantity * l.unit_cost_paise / 100, 0);
+                return (
                 <div
                   key={adj.id}
                   className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <p className="text-[13px] font-bold text-text truncate">
-                      {adj.title}
+                      {adj.lines.map(l => `${l.name} ${l.quantity > 0 ? "+" : ""}${l.quantity} ${l.unit}`).join(", ")}
                     </p>
                     <p className="text-[11px] text-text-muted truncate">
-                      {adj.meta}
+                      {new Date(adj.created_at).toLocaleString()} · {adj.reason} · {adj.status}
                     </p>
+                    {adj.status === "pending" && canApprove && adj.created_by !== actorId && <div className="flex gap-3">{(["approve","reject"] as const).map(action => <button key={action} type="button" disabled={command.isPending} className="text-[12px] font-bold text-primary capitalize" onClick={() => command.mutate({action,operation_id:adj.id})}>{action}</button>)}</div>}
                   </div>
                   <span
                     className={cn(
                       "text-[13px] font-extrabold tnum shrink-0",
-                      adj.valueDeltaInr < 0 ? "text-error" : "text-success",
+                      amount < 0 ? "text-error" : "text-success",
                     )}
                   >
-                    {adj.valueDeltaInr < 0 ? "−" : "+"}₹
-                    {Math.abs(adj.valueDeltaInr)}
+                    {amount < 0 ? "−" : "+"}₹
+                    {Math.abs(amount)}
                   </span>
                 </div>
-              ))}
+              );})}
             </div>
           </Card>
         </div>

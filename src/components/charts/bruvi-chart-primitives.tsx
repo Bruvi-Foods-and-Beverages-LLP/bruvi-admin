@@ -73,14 +73,15 @@ export function StackedPercentageBar({
   segments: Array<{ label: string; pct: number; colorClass: string }>;
   heightClass?: string;
 }) {
+  const visibleSegments = segments.filter((seg) => seg.pct > 0);
   return (
     <div
       className={cn(
-        "w-full rounded-md overflow-hidden flex gap-0.5",
+        "w-full rounded-[4px] overflow-hidden flex gap-[2px] bg-background-subtle",
         heightClass,
       )}
     >
-      {segments.map((seg, i) => (
+      {visibleSegments.map((seg, i) => (
         <div
           key={`${seg.label}-${i}`}
           className={cn(

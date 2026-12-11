@@ -1,205 +1,259 @@
 "use client";
 
 import * as React from "react";
-import { Info, X } from "lucide-react";
+import { Info } from "lucide-react";
+import { SlideOverDrawer } from "@/components/ui/slide-over-drawer";
 import { cn } from "@/lib/utils/cn";
+import { Switch } from "@/components/ui/switch";
+import type { RecipeLaunchPlan, RecipeOutletOption } from "@/types/recipes";
+
+export interface PublishConfirmPayload {
+  /** PILOT: chosen stores for a trial period. NETWORK: live in every store now. */
+  target: "PILOT" | "NETWORK";
+  outletIds: string[];
+  pilotDays: number;
+  effectiveFrom: string;
+  /** Push the change to the affected stores' baristas on the staff app. */
+  notifyBaristas: boolean;
+}
 
 export interface PublishConfirmModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: () => void;
-  recipeName?: string;
-  versionLabel?: string;
-  pilotStoresCount?: number;
-  stores?: string[];
-  effectiveDate?: string;
-  reviewDate?: string;
-  baristasCount?: number;
+  onConfirm: (payload: PublishConfirmPayload) => void;
+  recipeName: string;
+  versionLabel: string;
+  /** e.g. "v4", or null when this is the recipe's first version. */
+  liveVersionLabel: string | null;
+  outlets: RecipeOutletOption[];
+  changes: Array<{ id: string; label: string; value: string; highlight?: boolean }>;
+  /** Launch plan picked when the version was submitted (A030.5); decides pilot vs all stores. */
+  launch?: RecipeLaunchPlan | null;
   isPublishing?: boolean;
+  errorMessage?: string | null;
+}
+
+function todayIso(): string {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
 }
 
 /**
- * Enterprise Recipe Publish Confirmation Modal (Figma Frame 474:230835)
- * Standardized governance dialog before deploying recipe BOM modifications
- * to store POS/KDS terminals and barista training apps.
- *
- * Strict GEMINI.md compliance:
- * - 560px width, rounded-[24px] elevation container
- * - Libre Caslon overline, Manrope ExtraBold heading-m (24px)
- * - Standardized semantic tokens (bg-surface, bg-background-subtle, bg-info-surface, text-text, text-text-secondary, text-success)
- * - Zero arbitrary hex overrides
+ * Publish to pilot confirmation (Figma Frame 474:230835).
+ * Lets the approver pick real pilot stores, a start date and the pilot length.
  */
-export function PublishConfirmModal({
-  isOpen,
+export function PublishConfirmModal(props: PublishConfirmModalProps) {
+  // Mount the form only while open, so each opening starts from the submitted launch plan
+  // (state initialisers) instead of syncing props into state in an effect.
+  if (!props.isOpen) return null;
+  return <PublishConfirmForm {...props} />;
+}
+
+function PublishConfirmForm({
   onClose,
   onConfirm,
-  recipeName = "Salted Cream Cold Brew",
-  versionLabel = "v5",
-  pilotStoresCount = 2,
-  stores = ["Indiranagar · BLR-IND", "Koramangala"],
-  effectiveDate = "Mon 5 Oct at opening",
-  reviewDate = "Mon 12 Oct",
-  baristasCount = 9,
+  recipeName,
+  versionLabel,
+  liveVersionLabel,
+  outlets,
+  changes,
+  launch,
   isPublishing = false,
+  errorMessage,
 }: PublishConfirmModalProps) {
-  const [notifyBaristas, setNotifyBaristas] = React.useState<boolean>(true);
+  const [picked, setSelected] = React.useState<string[]>(() => launch?.outletIds ?? []);
+  const [startDate, setStartDate] = React.useState<string>(() => {
+    const startAt = launch?.startAt ? launch.startAt.slice(0, 10) : null;
+    return startAt && startAt > todayIso() ? startAt : todayIso();
+  });
+  const [pilotDays, setPilotDays] = React.useState<number>(() => launch?.pilotDays ?? 7);
+  const [notifyBaristas, setNotifyBaristas] = React.useState(true);
+  // Only stores that are still active count, even if the store list arrives after opening.
+  const selected = picked.filter((id) => outlets.some((o) => o.id === id));
 
-  if (!isOpen) return null;
+  const toggle = (id: string) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  // Follow the launch picked at submit (A030.5): pilot stores first, or straight to every store.
+  const isAll = launch?.mode === "ALL";
+  const remaining = Math.max(0, outlets.length - selected.length);
+  // The same people the server pushes to: active baristas whose home store is affected.
+  const affected = isAll ? outlets : outlets.filter((o) => selected.includes(o.id));
+  const baristas = affected.reduce((sum, o) => sum + (o.baristasCount ?? 0), 0);
+  const storesLabel = isAll
+    ? `all ${outlets.length} stores`
+    : affected.length === 1
+      ? affected[0]!.name
+      : `${affected.length} stores`;
+  const canSubmit = !isPublishing && (isAll ? outlets.length > 0 : selected.length > 0 && pilotDays >= 1);
+
+  const handleConfirm = () => {
+    const start = new Date(`${startDate}T00:00:00`);
+    const effectiveFrom = startDate === todayIso() ? new Date().toISOString() : start.toISOString();
+    onConfirm(
+      isAll
+        ? { target: "NETWORK", outletIds: [], pilotDays, effectiveFrom: new Date().toISOString(), notifyBaristas }
+        : { target: "PILOT", outletIds: selected, pilotDays, effectiveFrom, notifyBaristas }
+    );
+  };
+
+
+  const title = isAll ? `Publish ${versionLabel} to all ${outlets.length} stores?` : `Publish ${versionLabel} to pilot stores`;
+  const subtitle = `${
+    isAll
+      ? liveVersionLabel
+        ? `${versionLabel} goes live everywhere and ${liveVersionLabel} is retired. It stays in the version history.`
+        : `${versionLabel} goes live on every menu and KDS straight away.`
+      : liveVersionLabel
+        ? `${versionLabel} replaces ${liveVersionLabel} in the stores you pick. The other ${remaining} store${remaining === 1 ? "" : "s"} stay on ${liveVersionLabel} until you roll out from Pilot results.`
+        : `${versionLabel} starts in the stores you pick. Roll it out to every store from Pilot results.`
+  }`;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200 select-none"
-    >
-      {/* Dialog Surface Card (Figma Frame 474:230835 - 560px width, rounded-[24px]) */}
-      <div className="w-full max-w-[560px] rounded-[24px] bg-surface shadow-2xl border border-border overflow-hidden flex flex-col relative animate-in zoom-in-95 duration-200">
-        {/* Close Button Top Right */}
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-5 right-5 p-1.5 rounded-full text-text-muted hover:text-text hover:bg-background-subtle transition-colors cursor-pointer z-10"
-          aria-label="Close dialog"
-        >
-          <X className="w-5 h-5" />
-        </button>
-
-        {/* 1. Header (Figma Frame 474:230836) */}
-        <div className="p-6 pb-0 flex flex-col gap-2">
-          {/* Overline in Libre Caslon Text */}
-          <span className="text-overline text-text-secondary uppercase">
-            {recipeName}
-          </span>
-
-          {/* Heading in Manrope ExtraBold (24px / 32px) */}
-          <h2 className="text-heading-m text-text font-extrabold pr-8">
-            Publish {versionLabel} to {pilotStoresCount} pilot stores?
-          </h2>
-
-          {/* Subtitle description */}
-          <p className="text-body-s text-text-secondary leading-relaxed">
-            {versionLabel} replaces v4 from {effectiveDate}. The other 10 stores stay on v4 until the review on {reviewDate}.
-          </p>
-        </div>
-
-        {/* 2. Body Details (Figma Frame 474:230840) */}
-        <div className="p-6 flex flex-col gap-4">
-          {/* Card A: Formulation Diff Summary (Figma Frame 474:230841) */}
-          <div className="w-full rounded-[16px] bg-background-subtle px-4 py-1 divide-y divide-border">
-            {/* Row 1: Condensed milk */}
-            <div className="h-10 flex items-center justify-between">
-              <span className="text-body-s text-text-secondary">
-                Condensed milk
-              </span>
-              <span className="text-body-s text-text font-bold">
-                30 ml → 25 ml
-              </span>
-            </div>
-
-            {/* Row 2: Sea salt */}
-            <div className="h-10 flex items-center justify-between">
-              <span className="text-body-s text-text-secondary">
-                Sea salt (salted cream)
-              </span>
-              <span className="text-body-s text-text font-bold">
-                0.6 g → 0.5 g
-              </span>
-            </div>
-
-            {/* Row 3: Cost & margin delta */}
-            <div className="h-10 flex items-center justify-between">
-              <span className="text-body-s text-text-secondary">
-                Cost · margin (Large)
-              </span>
-              <span className="text-body-s text-success font-bold">
-                ₹54.20 → ₹52.90 · 80.6% → 81.1%
-              </span>
-            </div>
-          </div>
-
-          {/* Card B: Affected Stores (Figma Frame 474:230851) */}
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-label text-text font-bold">
-              Affected stores
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              {stores.map((store) => (
-                <span
-                  key={store}
-                  className="h-6 px-2.5 rounded-full border border-border bg-surface text-caption text-text-secondary inline-flex items-center"
-                >
-                  {store}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Card C: KDS & Staff App Info Banner (Figma Frame 474:230858) */}
-          <div className="w-full rounded-[16px] bg-surface-brand p-3 flex items-start gap-3 border border-border/50">
-            <Info className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-            <div className="flex flex-col gap-0.5">
-              <span className="text-body-s text-text font-bold">
-                KDS and staff app will show the new steps
-              </span>
-              <span className="text-caption text-text-secondary leading-relaxed">
-                Step 2 becomes “Pour 25 ml” with a training note. Each barista must acknowledge the change before their first make.
-              </span>
-            </div>
-          </div>
-
-          {/* Card D: Notify Baristas Row with Toggle (Figma Frame 474:230868) */}
-          <div className="flex items-center justify-between gap-4 pt-1">
-            <div className="flex flex-col">
-              <span className="text-label text-text font-bold">
-                Notify baristas
-              </span>
-              <span className="text-caption text-text-secondary">
-                Push to {baristasCount} baristas at both stores now, reminder Mon 6:00 am
-              </span>
-            </div>
-
-            {/* Toggle switch (Figma Frame 474:230872) */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={notifyBaristas}
-              onClick={() => setNotifyBaristas((prev) => !prev)}
-              className={cn(
-                "w-10 h-6 rounded-full transition-colors relative cursor-pointer shrink-0",
-                notifyBaristas ? "bg-primary" : "bg-gray-200"
-              )}
-            >
-              <span
-                className={cn(
-                  "w-4 h-4 rounded-full bg-white transition-transform block absolute top-1",
-                  notifyBaristas ? "translate-x-5" : "translate-x-1"
-                )}
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* 3. Footer Action Buttons (Figma Frame 474:230874 - h: 81px, bg-background-subtle) */}
-        <div className="px-6 py-4 bg-background-subtle border-t border-border flex items-center justify-end gap-3">
+    <SlideOverDrawer
+      open
+      onClose={isPublishing ? () => {} : onClose}
+      overline={recipeName}
+      title={title}
+      subtitle={subtitle}
+      widthClassName="max-w-[520px]"
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
             disabled={isPublishing}
-            className="h-12 px-6 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label font-bold transition-colors cursor-pointer select-none"
+            className="h-10 px-5 rounded-[12px] border border-border-input bg-surface hover:bg-background-subtle text-text text-label font-bold transition-colors cursor-pointer select-none"
           >
             Cancel
           </button>
-
           <button
             type="button"
-            onClick={onConfirm}
-            disabled={isPublishing}
-            className="h-12 px-6 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold transition-colors cursor-pointer select-none shadow-2xs inline-flex items-center justify-center gap-2"
+            onClick={handleConfirm}
+            disabled={!canSubmit}
+            className="h-10 px-5 rounded-[12px] bg-primary hover:bg-primary-pressed text-text-inverse text-label font-bold transition-colors cursor-pointer select-none shadow-2xs inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isPublishing ? "Publishing..." : `Publish ${versionLabel}`}
+            {isPublishing
+              ? "Publishing…"
+              : isAll
+                ? `Go live in all ${outlets.length} stores`
+                : `Publish to ${selected.length || ""} store${selected.length === 1 ? "" : "s"}`.replace("  ", " ")}
           </button>
+        </>
+      }
+    >
+      {changes.length > 0 && (
+        <div className="w-full rounded-[16px] bg-background-subtle px-4 py-1 divide-y divide-border">
+          {changes.map((c) => (
+            <div key={c.id} className="min-h-10 py-2 flex items-center justify-between gap-3">
+              <span className="text-body-s text-text-secondary">{c.label}</span>
+              <span className={cn("text-body-s font-bold text-right", c.highlight ? "text-success" : "text-text")}>
+                {c.value}
+              </span>
+            </div>
+          ))}
         </div>
+      )}
+
+      {!isAll && (
+      <>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-label text-text font-bold mb-1">Pilot stores</legend>
+        {outlets.length === 0 ? (
+          <p className="text-caption text-text-secondary">No active stores found.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {outlets.map((o) => {
+              const isOn = selected.includes(o.id);
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  aria-pressed={isOn}
+                  onClick={() => toggle(o.id)}
+                  className={cn(
+                    "h-8 px-3 rounded-full border text-caption-bold inline-flex items-center transition-colors cursor-pointer",
+                    isOn
+                      ? "border-primary bg-surface-brand text-primary"
+                      : "border-border bg-surface text-text-secondary hover:text-text"
+                  )}
+                >
+                  {o.name}
+                  {o.code ? ` · ${o.code}` : ""}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </fieldset>
+
+      <div className="grid grid-cols-2 gap-3">
+        <label className="flex flex-col gap-1">
+          <span className="text-label text-text font-bold">Starts</span>
+          <input
+            type="date"
+            value={startDate}
+            min={todayIso()}
+            onChange={(e) => setStartDate(e.target.value || todayIso())}
+            className="h-10 px-3 rounded-[12px] border border-border-input bg-surface text-body-s text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-label text-text font-bold">Pilot length (days)</span>
+          <input
+            type="number"
+            min={1}
+            max={60}
+            value={pilotDays}
+            onChange={(e) => setPilotDays(Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
+            className="h-10 px-3 rounded-[12px] border border-border-input bg-surface text-body-s text-text tnum"
+          />
+        </label>
       </div>
-    </div>
+
+      </>
+      )}
+
+      {/* A033: what stores see, then who is told (video frame "Recipe Change Confirmation"). */}
+      <div className="w-full rounded-[16px] bg-surface-brand p-3 flex items-start gap-3 border border-border/50">
+        <Info className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+        <span className="flex flex-col gap-0.5">
+          <span className="text-caption-bold text-text">KDS and staff app will show the new steps</span>
+          <span className="text-caption text-text-secondary leading-relaxed">
+            {isAll
+              ? `Every store makes ${versionLabel} as soon as you confirm.`
+              : `Pilot stores make ${versionLabel} from the start date. Track it, extend it or roll it out from Pilot results.`}
+          </span>
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between gap-4">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-label text-text font-bold" id="notify-baristas-label">
+            Notify baristas
+          </span>
+          <span className="text-caption text-text-muted">
+            {affected.length === 0
+              ? "Pick a store to see who is told"
+              : baristas === 0
+                ? `No baristas are assigned to ${storesLabel} yet`
+                : `Push to ${baristas} barista${baristas === 1 ? "" : "s"} at ${storesLabel} now`}
+          </span>
+        </span>
+        <Switch
+          checked={notifyBaristas}
+          onCheckedChange={setNotifyBaristas}
+          disabled={isPublishing}
+          aria-label="Notify baristas"
+        />
+      </div>
+
+      {errorMessage && (
+        <p className="text-body-s text-error" role="alert">
+          {errorMessage}
+        </p>
+      )}
+    </SlideOverDrawer>
   );
 }

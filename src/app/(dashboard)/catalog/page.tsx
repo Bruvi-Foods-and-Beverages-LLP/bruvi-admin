@@ -25,7 +25,7 @@ export default function CatalogPage() {
   }, [dispatch]);
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+    <div className="w-full flex flex-col gap-6 pb-12">
       {/* 1. Header & Subnavigation Bar (Figma 225:90280) */}
       <CatalogPageHeader totalProductsCount={total} />
 

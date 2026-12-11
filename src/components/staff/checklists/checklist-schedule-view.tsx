@@ -130,7 +130,7 @@ export function ChecklistScheduleView({ checklistId }: { checklistId: string }) 
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+      <div className="w-full flex flex-col gap-6 pb-10">
         <Skeleton className="h-16 w-full rounded-[16px]" />
         <Skeleton className="h-96 w-full rounded-[16px]" />
       </div>
@@ -158,7 +158,7 @@ export function ChecklistScheduleView({ checklistId }: { checklistId: string }) 
   });
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       {/* Header matching A146.3 */}
       <div className="w-full flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
         <div className="flex flex-col gap-1">

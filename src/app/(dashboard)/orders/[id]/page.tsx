@@ -156,7 +156,7 @@ export default function OrderDetailPage({ params }: PageProps) {
 
   if (isLoading && !selectedOrder) {
     return (
-      <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
+      <div className="w-full flex flex-col gap-6 pb-12">
         <div className="flex flex-col gap-2">
           <Skeleton className="h-4 w-32 rounded" />
           <div className="flex justify-between items-center">
@@ -181,7 +181,7 @@ export default function OrderDetailPage({ params }: PageProps) {
 
   if (error || !selectedOrder) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 gap-4 max-w-[1136px] mx-auto text-center">
+      <div className="w-full flex flex-col items-center justify-center py-24 gap-4 text-center">
         <h2 className="text-heading-m text-[#0f2340]">Order Not Found</h2>
         <p className="text-body-s text-text-secondary max-w-md">
           We could not locate order records matching &ldquo;{orderId}&rdquo;. It may have been archived or removed.
@@ -281,7 +281,7 @@ export default function OrderDetailPage({ params }: PageProps) {
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1200px] mx-auto px-8 py-6 pb-12">
+    <div className="flex flex-col gap-6 w-full pb-12">
       {/* 1. Header Bar (Figma 225:101514) */}
       <div className="w-full flex flex-col md:flex-row items-start md:items-end justify-between gap-4">
         {/* Left: Breadcrumbs & Title */}

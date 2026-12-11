@@ -259,7 +259,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
 
   if (!detail) {
     return (
-      <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-5">
+      <div className="w-full flex flex-col gap-5">
         <Skeleton className="h-12 w-72 rounded-[12px]" />
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
           <Skeleton className="h-64 w-full rounded-[16px]" />
@@ -401,7 +401,7 @@ export function StaffDetailView({ staffId }: { staffId: string }) {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       {/* Header */}
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-1.5 text-caption text-text-muted">

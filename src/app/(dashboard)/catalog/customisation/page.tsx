@@ -65,7 +65,7 @@ export default function CatalogCustomisationPage() {
   };
 
   return (
-    <div className="@container mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-12">
+    <div className="w-full @container flex flex-col gap-6 pb-12">
       <CatalogPageHeader
         activeNavTab="Customisation"
         breadcrumb="Catalog / Modifiers"

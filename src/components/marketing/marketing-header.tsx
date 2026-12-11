@@ -6,6 +6,7 @@ import { setActiveTab, setIsCreateCampaignOpen } from "@/store/slices/marketing-
 import { MarketingTab } from "@/types/marketing";
 import { Plus, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { MarketingApi } from "@/lib/api/marketing";
 
 /**
  * Marketing Page Header (Figma 474:241312, 1136x115px)
@@ -77,14 +78,23 @@ export function MarketingHeader() {
           {activeTab !== "coupons" && (
           <button
             type="button"
-            onClick={() => {
-              // Trigger CSV / report export
-              const blob = new Blob(["Campaign,Channel,Status,Revenue\nMonsoon Matcha,Push + in-app,Live,286900\nCome back to Phin,WhatsApp,Live,264300"], { type: "text/csv" });
+            onClick={async () => {
+              const rows = await MarketingApi.getTableCampaigns({ page: 1, limit: 50 }).catch(() => []);
+              const header = "Code,Campaign,Type,Audience,Status,Schedule,Sent,Conversions,Revenue\n";
+              const body = rows
+                .map((r) =>
+                  [r.code, r.name, r.type, r.audience, r.status, r.schedule, r.sent, r.conv, r.revenue]
+                    .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
+                    .join(","),
+                )
+                .join("\n");
+              const blob = new Blob([header + body], { type: "text/csv" });
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
               a.href = url;
               a.download = `marketing-report-${new Date().toISOString().slice(0, 10)}.csv`;
               a.click();
+              URL.revokeObjectURL(url);
             }}
             className="h-9 px-[17.5px] rounded-[12px] border border-[#bcc6d3] bg-white text-[14px] font-bold text-[#0f2340] hover:bg-gray-50 flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
           >
@@ -99,7 +109,7 @@ export function MarketingHeader() {
             onClick={() =>
               activeTab === "coupons"
                 ? router.push("/marketing/coupons/new")
-                : dispatch(setIsCreateCampaignOpen(true))
+                : router.push("/marketing/new")
             }
             className="h-9 px-4 rounded-[12px] bg-[#1c3a66] hover:bg-[#0f2340] text-white text-[14px] font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
           >

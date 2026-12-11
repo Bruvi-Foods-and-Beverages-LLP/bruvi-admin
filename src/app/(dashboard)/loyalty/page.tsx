@@ -20,7 +20,7 @@ export default function LoyaltyPage() {
   const { activeTab, isCreateRewardOpen } = useAppSelector((state) => state.loyalty);
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       {/* 1. Header with Overline, Title, Action Buttons and 5 Navigation Tabs (Figma 474:245967, 474:247113 & 474:247457) */}
       <LoyaltyHeader />
 

@@ -12,5 +12,5 @@ export default async function StoreStockPage({
   searchParams: Promise<{ store?: string }>;
 }) {
   const { store } = await searchParams;
-  return <StoreStockView initialStoreId={store || "indiranagar"} />;
+  return <StoreStockView initialStoreId={store} />;
 }

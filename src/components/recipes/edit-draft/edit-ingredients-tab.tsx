@@ -15,10 +15,16 @@ import {
   computeIngredientCost,
   computeMarginPercent,
   computeSizeCost,
+  scaleOptionsFor,
+  setRowQtyAcrossSizes,
+  setRowScaleAcrossSizes,
 } from "@/components/recipes/new/types";
+import { sizeLabel } from "@/components/recipes/new/types";
+import { useScaleGroups } from "@/components/recipes/new/use-recipe-catalog";
+import { formatQty, sizeNameOf, stepIngredientIds } from "@/components/recipes/new/types";
 import {
+  allergenChanges,
   isEditIngredientChanged,
-  type EditDraftIngredientRow,
   type RecipeEditDraftState,
 } from "./types";
 
@@ -31,13 +37,8 @@ interface EditIngredientsTabProps {
   onJumpToMethod: () => void;
 }
 
-const SCALES_WITH_OPTIONS = [
-  "Fixed",
-  "Strength",
-  "Sweetness",
-  "Ice level",
-  "Cream cap",
-];
+const joinSizeNames = (names: string[]) =>
+  names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 export function EditIngredientsTab({
   state,
@@ -52,6 +53,9 @@ export function EditIngredientsTab({
     enabledSizes.find((s) => s.id === activeSizeId) ?? enabledSizes[0];
 
   const rows = state.ingredientsBySize[activeSize.id] ?? [];
+  // Every active modifier group with recipe multipliers, plus whatever a row already uses.
+  const { groups: scaleGroups } = useScaleGroups("");
+  const scaleOptions = scaleOptionsFor(scaleGroups, rows.map((r) => r.scalesWith));
   const costPerServe = computeSizeCost(rows);
   const baselineCost = state.baselineCostBySize[activeSize.id] ?? costPerServe;
   const costDelta = Number((costPerServe - baselineCost).toFixed(2));
@@ -60,37 +64,51 @@ export function EditIngredientsTab({
   const baselineMargin = state.baselineMarginBySize[activeSize.id] ?? marginPercent;
   const marginDelta = Number((marginPercent - baselineMargin).toFixed(1));
 
-  // Smart sync check: if Condensed milk changed from baseline, verify method step matches
-  const changedRow = rows.find((r) => isEditIngredientChanged(r));
-  const methodSteps = state.methodBySize[activeSize.id] ?? [];
-  const staleMethodStep = changedRow
-    ? methodSteps.find(
-        (s) =>
-          s.usesBinding === changedRow.id &&
-          !s.instruction.includes(String(changedRow.qty))
-      )
-    : undefined;
+  const [dragId, setDragId] = React.useState<string | null>(null);
 
-  const handleUpdateRow = (
-    rowId: string,
-    patch: Partial<EditDraftIngredientRow>
-  ) => {
+  // A changed amount whose method step still quotes the old amount.
+  const methodSteps = state.methodBySize[activeSize.id] ?? [];
+  const stale = rows
+    .filter((r) => r.baselineQty !== undefined && r.qty !== r.baselineQty)
+    .map((r) => {
+      const oldAmount = `${formatQty(r.baselineQty as number)} ${r.unit}`;
+      const index = methodSteps.findIndex(
+        (s) =>
+          (stepIngredientIds(s).includes(r.ingredientId ?? "") || s.usesBinding === r.id) &&
+          s.instruction.replace(/\s+/g, " ").includes(oldAmount) &&
+          !s.instruction.includes(`${formatQty(r.qty)} ${r.unit}`)
+      );
+      return index >= 0 ? { stepNumber: index + 1, oldAmount } : null;
+    })
+    .find(Boolean);
+  const allergens = allergenChanges(rows, state.liveIngredientsBySize?.[activeSize.id] ?? null);
+
+  const handleDrop = (targetId: string) => {
+    if (!dragId || dragId === targetId) return;
+    onChange((prev) => {
+      const list = [...(prev.ingredientsBySize[activeSize.id] ?? [])];
+      const from = list.findIndex((r) => r.id === dragId);
+      const to = list.findIndex((r) => r.id === targetId);
+      if (from < 0 || to < 0) return prev;
+      const [moved] = list.splice(from, 1);
+      list.splice(to, 0, moved);
+      return { ...prev, autosavedAt: "unsaved", ingredientsBySize: { ...prev.ingredientsBySize, [activeSize.id]: list } };
+    });
+    setDragId(null);
+  };
+
+  /** This size's amount is now set by hand; sizes still on their scaled default follow it. */
+  const handleQtyChange = (rowId: string, qty: number) =>
     onChange((prev) => ({
       ...prev,
-      autosavedAt: "just now",
-      ingredientsBySize: {
-        ...prev.ingredientsBySize,
-        [activeSize.id]: (prev.ingredientsBySize[activeSize.id] ?? []).map((r) =>
-          r.id === rowId ? { ...r, ...patch } : r
-        ),
-      },
+      autosavedAt: "unsaved",
+      ingredientsBySize: setRowQtyAcrossSizes(prev.ingredientsBySize, prev.sizes, activeSize.id, rowId, qty),
     }));
-  };
 
   const handleDeleteRow = (rowId: string) => {
     onChange((prev) => ({
       ...prev,
-      autosavedAt: "just now",
+      autosavedAt: "unsaved",
       ingredientsBySize: {
         ...prev.ingredientsBySize,
         [activeSize.id]: (prev.ingredientsBySize[activeSize.id] ?? []).filter(
@@ -119,7 +137,7 @@ export function EditIngredientsTab({
                     : "border-transparent text-label-semi text-text-muted hover:text-text"
                 )}
               >
-                {size.name} · {size.volumeLabel}
+                {sizeLabel(size)}
               </button>
             );
           })}
@@ -131,16 +149,18 @@ export function EditIngredientsTab({
       </div>
 
       {/* Main 2-column grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
         {/* Left: Diff-Aware Ingredients Table */}
         <section className="rounded-[16px] border border-border bg-surface shadow-2xs overflow-hidden min-w-0">
           <div className="p-6 pb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-title text-text">
-                Ingredients · {activeSize.name}
+                Ingredients · {sizeNameOf(activeSize.name)}
               </h2>
               <p className="text-body-s text-text-muted">
-                Changed rows show the v{state.liveVersion} amount underneath
+                {state.liveVersion > 0
+                  ? `Changed rows show the v${state.liveVersion} amount underneath`
+                  : "Not live yet, so there is nothing to compare against"}
               </p>
             </div>
             <Button
@@ -163,7 +183,7 @@ export function EditIngredientsTab({
                   <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted">
                     Ingredient
                   </th>
-                  <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted w-40">
+                  <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted w-[176px]">
                     Scales with
                   </th>
                   <th className="px-3 text-caption-bold uppercase tracking-wider text-text-muted w-24">
@@ -192,19 +212,25 @@ export function EditIngredientsTab({
                   return (
                     <tr
                       key={row.id}
+                      draggable
+                      onDragStart={() => setDragId(row.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => handleDrop(row.id)}
+                      onDragEnd={() => setDragId(null)}
                       className={cn(
+                        dragId === row.id && "opacity-50",
                         "h-16 transition-colors",
                         changed
                           ? "bg-warning-surface/55"
                           : "hover:bg-background-subtle/40"
                       )}
                     >
-                      <td className="pl-4 text-text-muted">
+                      <td className="pl-4 text-text-muted cursor-grab" aria-label="Drag to reorder">
                         <GripVertical className="h-4 w-4" />
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex flex-col">
-                          <span className="text-label text-text">{row.name}</span>
+                          <span className="text-label text-text break-words">{row.name}</span>
                           <span className="text-caption text-text-muted">
                             {changed && row.baselineQty !== undefined
                               ? `Was ${row.baselineQty} ${row.unit} in v${state.liveVersion}`
@@ -214,30 +240,33 @@ export function EditIngredientsTab({
                       </td>
                       <td className="px-3 py-2">
                         <FormSelect
+                          aria-label={`${row.name} scales with`}
                           value={row.scalesWith}
                           onChange={(e) =>
-                            handleUpdateRow(row.id, { scalesWith: e.target.value })
+                            onChange((prev) => ({
+                              ...prev,
+                              autosavedAt: "unsaved",
+                              ingredientsBySize: setRowScaleAcrossSizes(prev.ingredientsBySize, activeSize.id, row.id, e.target.value),
+                            }))
                           }
                           className="h-9 text-body-s"
                         >
-                          {SCALES_WITH_OPTIONS.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
+                          {scaleOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
                             </option>
                           ))}
                         </FormSelect>
                       </td>
                       <td className="px-3 py-2">
                         <FormInput
+                          aria-label={`${row.name} quantity`}
                           type="number"
                           min={0}
                           step="any"
                           value={row.qty}
-                          onChange={(e) =>
-                            handleUpdateRow(row.id, {
-                              qty: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
+                          invalid={!(row.qty > 0)}
+                          onChange={(e) => handleQtyChange(row.id, Math.max(0, Number(e.target.value) || 0))}
                           className={cn(
                             "h-9 text-right tnum",
                             changed && "border-2 border-primary"
@@ -290,12 +319,14 @@ export function EditIngredientsTab({
           <div className="border-t border-border bg-background-subtle/50 px-6 py-4 flex flex-wrap items-center justify-between gap-2">
             <span className="text-label text-text">Cost per serve</span>
             <div className="flex items-center gap-4">
+              {state.liveVersion > 0 && (
               <span className="text-caption text-text-muted tnum">
                 v{state.liveVersion} ₹{baselineCost.toFixed(2)} ·{" "}
                 {costDelta >= 0
                   ? `+₹${costDelta.toFixed(2)}`
                   : `-₹${Math.abs(costDelta).toFixed(2)}`}
               </span>
+              )}
               <span className="text-price-s text-text tnum">
                 ₹{costPerServe.toFixed(2)}
               </span>
@@ -304,21 +335,23 @@ export function EditIngredientsTab({
         </section>
 
         {/* Right Column */}
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4">
           {/* Gross Margin Dark Card */}
-          <section className="rounded-[16px] bg-surface-inverse text-white p-6 shadow-raised flex flex-col gap-5">
+          <section className="rounded-[16px] bg-primary text-white p-5 shadow-raised flex flex-col gap-5">
             <div className="flex flex-col gap-2">
               <span className="text-body-s text-white/80">
-                Gross margin · {activeSize.name}
+                Gross margin · {sizeNameOf(activeSize.name)}
               </span>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-price-l text-white tnum">
+                <span className="text-price-xl text-white tnum">
                   {marginPercent.toFixed(1)}%
                 </span>
+                {state.liveVersion > 0 && (
                 <span className="inline-flex items-center rounded-full bg-white/15 px-3 py-1 text-caption-bold text-white tnum">
                   {marginDelta >= 0 ? `+${marginDelta}` : marginDelta} pt on v
                   {state.liveVersion}
                 </span>
+                )}
               </div>
             </div>
 
@@ -363,26 +396,13 @@ export function EditIngredientsTab({
                 onChange={(e) =>
                   onChange((prev) => ({
                     ...prev,
-                    autosavedAt: "just now",
+                    autosavedAt: "unsaved",
                     reasonForChange: e.target.value,
                   }))
                 }
               />
             </div>
 
-            <div className="rounded-[12px] bg-background-subtle border border-border px-4 py-3 flex items-center justify-between gap-3">
-              <div className="flex flex-col">
-                <span className="text-caption text-text-muted">
-                  App sweetness rating, last 30 days
-                </span>
-                <span className="text-caption-bold text-text">
-                  {state.appRatingMeta}
-                </span>
-              </div>
-              <span className="text-price-m text-text tnum">
-                {state.appRatingScore}
-              </span>
-            </div>
           </section>
 
           {/* Before you submit Card */}
@@ -392,16 +412,16 @@ export function EditIngredientsTab({
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="h-4 w-4 text-success shrink-0 mt-0.5" />
                 <span className="text-label-semi text-text">
-                  {enabledSizes.map((s) => s.name).join(", ")} recalculated
+                  {joinSizeNames(enabledSizes.map((s) => sizeNameOf(s.name)))} recalculated
                 </span>
               </div>
 
-              {staleMethodStep ? (
+              {stale ? (
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
                   <div className="flex flex-col gap-0.5">
                     <span className="text-label text-text">
-                      Method step still says {changedRow?.baselineQty} {changedRow?.unit}
+                      Method step {stale.stepNumber} still says {stale.oldAmount}
                     </span>
                     <button
                       type="button"
@@ -421,10 +441,28 @@ export function EditIngredientsTab({
                 </div>
               )}
 
-              <div className="flex items-start gap-2.5">
-                <CheckCircle2 className="h-4 w-4 text-success shrink-0 mt-0.5" />
-                <span className="text-label-semi text-text">No allergen change</span>
-              </div>
+              {allergens.added.length + allergens.removed.length === 0 ? (
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="h-4 w-4 text-success shrink-0 mt-0.5" />
+                  <span className="text-label-semi text-text">No allergen change</span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-label text-text">Allergens change</span>
+                    <span className="text-caption text-text-secondary">
+                      {[
+                        allergens.added.length ? `Adds ${allergens.added.join(", ")}` : "",
+                        allergens.removed.length ? `Removes ${allergens.removed.join(", ")}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      . Menus and labels update when it goes live.
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         </div>

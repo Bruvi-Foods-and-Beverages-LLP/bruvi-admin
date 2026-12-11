@@ -56,6 +56,9 @@ jobs:
       - name: Type Check
         run: pnpm type-check
 
+      - name: Unit Tests
+        run: pnpm test
+
   build:
     name: Production Build Verification
     needs: lint-and-typecheck

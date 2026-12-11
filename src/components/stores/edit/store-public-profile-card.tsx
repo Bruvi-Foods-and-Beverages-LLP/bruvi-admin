@@ -5,7 +5,7 @@ import Image from "next/image";
 import { ImageIcon, Upload, X } from "lucide-react";
 import { FormCard } from "@/components/ui/form-card";
 import { FormField, FormInput } from "@/components/ui/form-field";
-import { TagInput } from "@/components/ui/tag-input";
+import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select";
 import { ImageCropModal } from "@/components/media/image-crop-modal";
 import { StorageApi } from "@/lib/api/storage";
 import {
@@ -44,6 +44,21 @@ export function storePublicProfileToMetadata(profile: StorePublicProfile): Recor
     amenities: profile.amenities,
   };
 }
+
+export const STORE_AMENITY_OPTIONS: MultiSelectOption[] = [
+  { value: "Dine-in", label: "Dine-in" },
+  { value: "Pickup", label: "Pickup" },
+  { value: "Free WiFi", label: "Free WiFi" },
+  { value: "Charging", label: "Charging" },
+  { value: "Pet Friendly", label: "Pet Friendly" },
+  { value: "Delivery", label: "Delivery" },
+  { value: "Outdoor seating", label: "Outdoor seating" },
+  { value: "Air conditioned", label: "Air conditioned" },
+  { value: "Parking", label: "Parking" },
+  { value: "Wheelchair accessible", label: "Wheelchair accessible" },
+  { value: "Restroom", label: "Restroom" },
+  { value: "Drive-thru", label: "Drive-thru" },
+];
 
 interface StorePublicProfileCardProps {
   value: StorePublicProfile;
@@ -168,12 +183,18 @@ export function StorePublicProfileCard({ value, onChange }: StorePublicProfileCa
           </FormField>
         </div>
 
-        <FormField label="Amenities" htmlFor="store-amenities" hint="e.g. Wi-Fi, Outdoor seating, Parking.">
-          <TagInput
+        <FormField label="Amenities" htmlFor="store-amenities" hint="Select all amenities available at this store.">
+          <MultiSelect
             id="store-amenities"
+            options={[
+              ...STORE_AMENITY_OPTIONS,
+              ...value.amenities
+                .filter((a) => !STORE_AMENITY_OPTIONS.some((opt) => opt.value === a))
+                .map((a) => ({ value: a, label: a })),
+            ]}
             value={value.amenities}
             onChange={(next) => set("amenities", next)}
-            placeholder="Wi-Fi, Outdoor seating…"
+            placeholder="Select amenities…"
           />
         </FormField>
       </div>

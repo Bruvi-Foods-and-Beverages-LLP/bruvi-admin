@@ -1,300 +1,318 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
-import { BruviIcon } from "@/components/icons";
-import { Badge } from "@/components/ui/badge";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { InventoryEmptyState } from "@/components/inventory/inventory-query-state";
 import {
-  WarehouseModuleHeader,
-  WarehouseTabBar,
-} from "@/components/warehouse/warehouse-header-and-tabs";
-import { WAREHOUSE_OUTBOUND_TRANSFERS } from "@/lib/warehouse/mock-warehouse-data";
-import { KanbanTransferStage } from "@/types/warehouse";
+  useWarehouseRecord,
+  useWarehouseResource,
+} from "@/lib/warehouse/use-warehouse";
+import type {
+  TransferDetail,
+  TransferRecord,
+  WarehousePage,
+} from "@/lib/warehouse/workflow-types";
+import {
+  count,
+  WarehousePanel,
+  WarehouseRecordLink,
+  WarehouseWorkspace,
+  WorkflowFields,
+  WorkflowNotice,
+  WorkflowPagination,
+  WorkflowStatus,
+  WorkflowTable,
+  workflowDate,
+  workflowLabel,
+  workspaceState,
+} from "./warehouse-workspace";
+import { WarehouseTransferActions } from "./warehouse-transfer-actions";
+import { useAuthStore } from "@/stores/use-auth-store";
 import { cn } from "@/lib/utils/cn";
 
-const STAGES: Array<{
-  stage: KanbanTransferStage;
-  dotColor: string;
-}> = [
-  { stage: "To pick", dotColor: "bg-text-muted" },
-  { stage: "Picking", dotColor: "bg-warning" },
-  { stage: "Packed", dotColor: "bg-primary" },
-  { stage: "Dispatched", dotColor: "bg-success" },
-];
+const stages = [
+  { id: "to_pick", label: "To pick", dot: "bg-text-muted" },
+  { id: "picking", label: "Picking", dot: "bg-warning" },
+  { id: "packed", label: "Packed", dot: "bg-primary" },
+  { id: "dispatched", label: "Dispatched", dot: "bg-success" },
+] as const;
 
-export function WarehouseTransfersView() {
-  const [selectedId, setSelectedId] = React.useState("TR-0882");
-  const [notice, setNotice] = React.useState<string | null>(null);
+const stageFor = (transfer: TransferRecord) =>
+  ["in_transit", "partially_received", "received"].includes(
+    transfer.inventory_status,
+  )
+    ? "dispatched"
+    : transfer.pick_status;
+const reference = (id: string) => id.slice(0, 8).toUpperCase();
 
-  const selected =
-    WAREHOUSE_OUTBOUND_TRANSFERS.find((t) => t.id === selectedId) ??
-    WAREHOUSE_OUTBOUND_TRANSFERS[WAREHOUSE_OUTBOUND_TRANSFERS.length - 1];
+export function WarehouseTransfersView({
+  locationId,
+  transferId,
+}: { locationId?: string; transferId?: string } = {}) {
+  const [selection, setSelection] = useState<string>();
+  const [page, setPage] = useState(1);
+  const context = useWarehouseResource<WarehousePage<TransferRecord>>(
+    "transfers",
+    locationId,
+    { page, limit: 50 },
+  );
+  const data = context.query.data;
+  const rows = data?.items ?? [];
+  const site = context.site;
+  const role = useAuthStore((state) => state.user?.role);
+  const canCreate = role === "ADMIN" || role === "SUPER_ADMIN";
+  const selectedId =
+    selection ?? (page === 1 ? transferId : undefined) ?? rows[0]?.id;
+  const detail = useWarehouseRecord<TransferDetail>(
+    "transfers",
+    site?.id,
+    site ? selectedId : undefined,
+  );
+  const selected = detail.query.data;
+  const state = workspaceState(context);
+  const pending = rows.filter(
+    (row) => row.inventory_status === "requested",
+  ).length;
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-12">
-      <WarehouseModuleHeader
-        breadcrumb="WAREHOUSE / TRANSFERS · FRI 2 OCT"
-        title="Outbound transfers"
-        actions={
-          <>
-            <Button
-              variant="workspace"
-              size="compact"
-              onClick={() =>
-                setNotice("Generated printable pick lists for 4 To-pick transfers")
-              }
-            >
-              Print pick lists
-            </Button>
-            <Button asChild size="compact">
-              <Link href="/inventory/transfers?new=1">New transfer</Link>
-            </Button>
-          </>
-        }
-      />
-
-      <WarehouseTabBar active="transfers" />
-
-      {notice && (
-        <div className="rounded-xl border border-info/30 bg-info-surface px-4 py-2.5 text-[13px] font-bold text-info flex items-center justify-between">
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-xs underline cursor-pointer"
+    <WarehouseWorkspace
+      context={context}
+      tab="transfers"
+      title="Outbound transfers"
+      path="/warehouse/transfers"
+      actions={
+        <>
+          <Button
+            variant="workspace"
+            size="compact"
+            disabled
+            title="Pick-list generation is pending"
           >
-            Dismiss
-          </button>
-        </div>
+            Print pick lists
+          </Button>
+          {site && canCreate && (
+            <Button size="compact" asChild>
+              <Link
+                href={`/inventory/transfers?new=1&from=${encodeURIComponent(site.id)}`}
+              >
+                New transfer
+              </Link>
+            </Button>
+          )}
+        </>
+      }
+    >
+      {state && (
+        <WarehousePanel title="Transfer board">
+          <WorkflowNotice context={context} />
+        </WarehousePanel>
       )}
-
-      <div className="grid grid-cols-1 xl:grid-cols-[1.55fr_1fr] gap-5 items-start">
-        {/* Left: Summary + 4-Column Kanban */}
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-baseline gap-6 text-[13px] text-text-muted">
-            <span>
-              <strong className="text-[20px] font-display font-extrabold text-text tnum mr-1.5">
-                7
-              </strong>
-              transfers today
-            </span>
-            <span>
-              <strong className="text-[20px] font-display font-extrabold text-text tnum mr-1.5">
-                3
-              </strong>
-              vans · 2 routes
-            </span>
-            <span>
-              <strong className="text-[20px] font-display font-extrabold text-text tnum mr-1.5">
-                32
-              </strong>
-              lines left to pick
-            </span>
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.55fr_1fr]">
+        <section className="space-y-4">
+          <div className="flex flex-wrap gap-5 text-[13px] text-text-muted">
+            <p>
+              <strong className="mr-1 font-display text-xl text-text">
+                {data?.total ?? "—"}
+              </strong>{" "}
+              transfers
+            </p>
+            <p>
+              <strong className="mr-1 font-display text-xl text-text">
+                {data
+                  ? new Set(
+                      rows.flatMap((row) =>
+                        row.vehicle_reference ? [row.vehicle_reference] : [],
+                      ),
+                    ).size
+                  : "—"}
+              </strong>{" "}
+              vehicles shown
+            </p>
+            <p>
+              <strong className="mr-1 font-display text-xl text-text">
+                {data ? pending : "—"}
+              </strong>{" "}
+              awaiting dispatch on this page
+            </p>
           </div>
-
-          <div className="w-full overflow-x-auto pb-2">
-            <div className="grid grid-cols-4 gap-3 min-w-[640px] items-start">
-              {STAGES.map(({ stage, dotColor }) => {
-                const items = WAREHOUSE_OUTBOUND_TRANSFERS.filter(
-                  (t) => t.stage === stage,
+          <div className="overflow-x-auto pb-2">
+            <div className="grid min-w-[600px] grid-cols-4 items-start gap-3">
+              {stages.map((stage) => {
+                const items = rows.filter(
+                  (row) =>
+                    stageFor(row) === stage.id &&
+                    row.inventory_status !== "rejected",
                 );
                 return (
                   <div
-                    key={stage}
-                    className="rounded-2xl bg-background-subtle border border-border p-2.5 flex flex-col gap-2.5"
+                    key={stage.id}
+                    className="space-y-2 rounded-[16px] border border-border bg-background-subtle p-2.5"
                   >
-                    <div className="flex items-center justify-between px-1">
-                      <span className="inline-flex items-center gap-1.5 text-[12px] font-extrabold text-text">
-                        <span className={cn("h-2 w-2 rounded-full", dotColor)} />
-                        {stage}
+                    <div className="flex justify-between gap-2 px-1 text-xs font-bold">
+                      <span className="flex items-center gap-1.5">
+                        <span
+                          className={cn("h-2 w-2 rounded-full", stage.dot)}
+                        />
+                        {stage.label}
                       </span>
-                      <span className="text-[11px] font-bold text-text-muted tnum">
-                        {items.length}
-                      </span>
+                      <span className="text-text-muted">{items.length}</span>
                     </div>
-
-                    <div className="flex flex-col gap-2">
-                      {items.map((tr) => {
-                        const active = tr.id === selected.id;
-                        return (
-                          <button
-                            key={tr.id}
-                            type="button"
-                            onClick={() => setSelectedId(tr.id)}
-                            className={cn(
-                              "w-full rounded-xl bg-white p-3 text-left transition-all cursor-pointer",
-                              active
-                                ? "border-2 border-primary shadow-raised"
-                                : "border border-border hover:border-border-input",
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-[12px] font-extrabold text-text tnum">
-                                {tr.id}
-                              </span>
-                              <span className="text-[11px] text-text-muted tnum">
-                                {tr.time}
-                              </span>
-                            </div>
-                            <p className="text-[12px] font-bold text-text mt-1">
-                              → {tr.toStore}
-                            </p>
-                            {typeof tr.progressPct === "number" && (
-                              <div className="h-1.5 w-full rounded-full bg-background-subtle overflow-hidden my-1.5">
-                                <div
-                                  className="h-full bg-warning rounded-full"
-                                  style={{ width: `${tr.progressPct}%` }}
-                                />
-                              </div>
-                            )}
-                            <p className="text-[11px] text-text-muted mt-0.5">
-                              {tr.summaryLine}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {items.length ? (
+                      items.map((row) => (
+                        <button
+                          key={row.id}
+                          type="button"
+                          aria-pressed={row.id === selectedId}
+                          className={cn(
+                            "block w-full rounded-[12px] border bg-white p-2.5 text-left text-xs",
+                            row.id === selectedId
+                              ? "border-primary ring-1 ring-primary"
+                              : "border-border",
+                          )}
+                          onClick={() => setSelection(row.id)}
+                        >
+                          <span className="flex justify-between gap-1">
+                            <strong>{reference(row.id)}</strong>
+                            <span className="text-text-muted">
+                              {workflowDate(row.eta_at, site?.time_zone, true)}
+                            </span>
+                          </span>
+                          <span className="my-1 block font-semibold">
+                            → {row.destination_name}
+                          </span>
+                          <span className="text-text-muted">
+                            {row.vehicle_reference ?? "Vehicle unassigned"}
+                          </span>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="px-1 py-4 text-xs text-text-muted">
+                        {state ? "—" : "No transfers"}
+                      </p>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
-        </div>
-
-        {/* Right: Active Transfer Inspector */}
-        <Card className="p-5 flex flex-col gap-4">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-price-m font-display font-extrabold text-text tnum">
-                {selected.id}
-              </h2>
-              <p className="text-[12px] text-text-muted">
-                WH-BLR-01 → BRUVI {selected.toStore} · {selected.toAddress}
-              </p>
-            </div>
-            <Badge variant="brand">
-              {selected.stage === "Dispatched" ? "In transit" : selected.stage}
-            </Badge>
-          </div>
-
-          <div className="rounded-xl bg-background-subtle p-3.5 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-9 w-9 rounded-lg bg-white border border-border flex items-center justify-center shrink-0 text-primary">
-                  <BruviIcon name="parcel" size={17} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[12px] font-extrabold text-text truncate">
-                    {selected.vehicleLabel}
-                  </p>
-                  <p className="text-[11px] text-text-muted truncate">
-                    {selected.driverLabel}
-                  </p>
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <p className="text-[13px] font-extrabold text-text tnum">
-                  {selected.etaLabel}
-                </p>
-                <p className="text-[10px] font-bold uppercase text-text-muted">
-                  ETA
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-4 gap-2 text-[11px]">
-              {[
-                { label: "Picked", val: selected.pickedTime, done: Boolean(selected.pickedTime) },
-                { label: "Packed", val: selected.packedTime, done: Boolean(selected.packedTime) },
-                { label: "Dispatched", val: selected.dispatchedTime, done: Boolean(selected.dispatchedTime) },
-                { label: "Received", val: "", done: false },
-              ].map((step) => (
-                <div key={step.label} className="flex flex-col gap-1">
-                  <div
-                    className={cn(
-                      "h-1 rounded-full",
-                      step.done ? "bg-success" : "bg-border",
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "truncate",
-                      step.done ? "font-bold text-text" : "text-text-muted",
-                    )}
-                  >
-                    {step.label} {step.val}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Lines */}
-          <div className="flex flex-col divide-y divide-border">
-            {selected.lines.map((line) => (
-              <div
-                key={line.name}
-                className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+          {data && (
+            <Card className="overflow-hidden rounded-[16px] shadow-none">
+              <WorkflowPagination
+                {...data}
+                onPage={(next) => {
+                  setSelection(undefined);
+                  setPage(next);
+                }}
+              />
+            </Card>
+          )}
+        </section>
+        <div className="space-y-4">
+          {!selected ? (
+            <WarehousePanel title="Transfer details">
+              {!state && selectedId ? (
+                <WorkflowNotice
+                  context={detail}
+                  label="Transfer"
+                  back="/warehouse/transfers"
+                />
+              ) : (
+                <InventoryEmptyState
+                  compact
+                  title="No transfer selected"
+                  description="Choose a transfer to inspect its destination and pick lines."
+                />
+              )}
+            </WarehousePanel>
+          ) : (
+            <>
+              <WarehousePanel
+                title={reference(selected.id)}
+                subtitle={workflowLabel(selected.inventory_status)}
               >
-                <div className="min-w-0">
-                  <p className="text-[13px] font-bold text-text">
-                    {line.name}
-                  </p>
-                  <p className="text-[11px] text-text-muted truncate">
-                    {line.batchBin}
-                  </p>
-                </div>
-                <span className="text-[14px] font-extrabold text-text tnum shrink-0">
-                  {line.qty}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {/* Hand-off Signatures */}
-          <div className="pt-2 border-t border-border flex flex-col gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-              Hand-off signatures
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {selected.signatures.map((sig) => (
-                <div
-                  key={sig.role}
-                  className={cn(
-                    "rounded-xl p-2.5 flex flex-col justify-between min-h-[76px]",
-                    sig.signed
-                      ? "bg-background-subtle border border-border"
-                      : "border border-dashed border-border-input",
-                  )}
+                <WorkflowFields
+                  entries={[
+                    ["Destination", selected.destination_name],
+                    [
+                      "Stage",
+                      <WorkflowStatus key="stage" value={stageFor(selected)} />,
+                    ],
+                    ["Vehicle", selected.vehicle_reference],
+                    ["Driver", selected.driver_name],
+                    [
+                      "ETA",
+                      workflowDate(selected.eta_at, site?.time_zone, true),
+                    ],
+                  ]}
+                />
+                <WorkflowTable
+                  columns={["Item", "Requested", "Received"]}
+                  empty={
+                    !selected.lines.length ? "No transfer lines" : undefined
+                  }
                 >
-                  <div className="h-5 flex items-center">
-                    {sig.signed ? (
-                      <svg
-                        viewBox="0 0 60 18"
-                        className="h-4 w-12 stroke-text fill-none"
-                        strokeWidth={2}
-                        strokeLinecap="round"
-                      >
-                        <path d="M2 14 Q 10 2, 18 12 T 34 8 T 56 11" />
-                      </svg>
-                    ) : null}
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-bold text-text truncate">
-                      {sig.name}
-                    </p>
-                    <p className="text-[10px] text-text-muted truncate">
-                      {sig.role}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </Card>
+                  {selected.lines.map((line) => (
+                    <tr key={line.ingredient_id}>
+                      <td className="font-bold">{line.item_name}</td>
+                      <td>
+                        {count.format(line.requested_base_qty)} {line.base_unit}
+                      </td>
+                      <td>{count.format(line.received_base_qty)}</td>
+                    </tr>
+                  ))}
+                </WorkflowTable>
+              </WarehousePanel>
+              <WarehouseTransferActions
+                key={selected.id}
+                transfer={selected}
+                siteId={site?.id}
+              />
+              <WarehousePanel title="Lot allocations">
+                <WorkflowTable
+                  columns={["Batch", "Bin", "Allocated", "Received"]}
+                  empty={
+                    !selected.allocations.length
+                      ? "No lots allocated"
+                      : undefined
+                  }
+                >
+                  {selected.allocations.map((lot) => (
+                    <tr key={lot.id}>
+                      <td>
+                        <WarehouseRecordLink
+                          path={`/warehouse/batches/${lot.lot_id}`}
+                          siteId={site?.id}
+                        >
+                          {lot.lot_code}
+                        </WarehouseRecordLink>
+                        {lot.released_at && (
+                          <div className="text-xs text-text-muted">
+                            Released
+                          </div>
+                        )}
+                      </td>
+                      <td>{lot.bin_code}</td>
+                      <td>
+                        {count.format(lot.allocated_base_qty)} {lot.base_unit}
+                      </td>
+                      <td>{count.format(lot.received_base_qty)}</td>
+                    </tr>
+                  ))}
+                </WorkflowTable>
+              </WarehousePanel>
+              <WarehousePanel title="Hand-off signatures">
+                <InventoryEmptyState
+                  compact
+                  title="No signatures available"
+                  description="Dispatch, driver and store hand-off evidence is not yet available."
+                />
+              </WarehousePanel>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </WarehouseWorkspace>
   );
 }

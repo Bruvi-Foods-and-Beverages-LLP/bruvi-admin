@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useAppSelector } from "@/store";
+import type { ModifierGroupDetail } from "@/types/catalog";
 import { ModifierAppPreview } from "./modifier-app-preview";
 
 /**
@@ -9,7 +10,10 @@ import { ModifierAppPreview } from "./modifier-app-preview";
  */
 export function ModifierPreviewCard() {
   const { groups, selectedId, loading } = useAppSelector((s) => s.modifierGroups);
-  const group = groups.find((g) => g.id === selectedId);
+  return <ModifierGroupPreview group={groups.find((g) => g.id === selectedId)} loading={loading} />;
+}
+
+export function ModifierGroupPreview({ group, loading }: { group?: ModifierGroupDetail; loading: boolean }) {
 
   return (
     <aside className="flex w-full flex-col items-center gap-4 self-start rounded-[16px] border border-border bg-surface-warm p-[21px] @5xl:w-[400px] @5xl:shrink-0">

@@ -1,11 +1,43 @@
-import { apiClient } from "@/lib/api/client";
+import { apiClient, ApiClientError } from "@/lib/api/client";
 import {
   RecipeFilters,
-  RecipeItem,
   RecipeListResponse,
   RecipeDetailItem,
   RecipeVersionComparison,
+  RecipeOptions,
+  RecipeIngredientOption,
+  RecipeVersionHistory,
+  RecipePilotSummary,
+  RecipeSignOff,
 } from "@/types/recipes";
+
+export interface RecipeFormulationPayload {
+  sizeCode: string;
+  sizeLabel: string;
+  volumeMl: number;
+  yieldDescription?: string;
+  sellingPricePaise: number;
+  displayOrder?: number;
+  ingredients: Array<{
+    ingredientId: string;
+    quantity: number;
+    unit: string;
+    wastePercent?: number;
+    scalingBehavior?: string;
+  }>;
+}
+
+export interface RecipeStepPayload {
+  stepNumber: string;
+  title: string;
+  detail: string;
+  timerSeconds?: number;
+  station?: string;
+  usesIngredientIds?: string[];
+  usesLabel?: string;
+  commonMistake?: string;
+  mistakePhotoUrl?: string | null;
+}
 
 export interface CreateRecipePayload {
   name: string;
@@ -14,20 +46,47 @@ export interface CreateRecipePayload {
   category: string;
   station: "Bar" | "Kitchen";
   stationDetail?: string;
-  ownerName: string;
+  ownerName?: string;
   ownerRole?: string;
   targetMarginPercent?: number;
   isVegetarian?: boolean;
+  isVegan?: boolean;
   containsDairy?: boolean;
+  containsNuts?: boolean;
+  containsGluten?: boolean;
+  caffeineMg?: number;
   imageUrl?: string;
+  changeSummary?: string;
+  targetMakeTimeSeconds?: number;
+  prepNotes?: string;
+  description?: string;
+  servedHot?: boolean;
+  servedIced?: boolean;
+  startedFrom?: "BLANK" | "COPY" | "LAB";
+  startedFromLabel?: string;
+  launch?: { mode: "PILOT" | "ALL"; outletIds: string[]; pilotDays: number; startAt?: string | null };
+  approverNote?: string;
+  baristasConfirmMethod?: boolean;
+  trainingVideoUrl?: string | null;
+  formulations?: RecipeFormulationPayload[];
+  steps?: RecipeStepPayload[];
 }
 
-export interface ApproveRecipePayload {
-  approverName: string;
-  approverRole: string;
-  initials?: string;
-  status: "APPROVED" | "PENDING" | "REJECTED";
-  comments?: string;
+export interface CreateVersionPayload {
+  changeSummary?: string;
+  reasonForChangeTitle?: string;
+  reasonForChangeDesc?: string;
+  sweetnessIndex?: number;
+  targetMakeTimeSeconds?: number;
+  prepNotes?: string;
+  baseVersionId?: string;
+  restoredFromVersionId?: string;
+  restoreReason?: string;
+  replaceOpenDraft?: boolean;
+  baristasConfirmMethod?: boolean;
+  trainingVideoUrl?: string | null;
+  formulations?: RecipeFormulationPayload[];
+  steps?: RecipeStepPayload[];
 }
 
 export interface PublishRecipePayload {
@@ -35,6 +94,7 @@ export interface PublishRecipePayload {
   outletIds?: string[];
   notifyBaristas: boolean;
   effectiveFrom?: string;
+  pilotDays?: number;
 }
 
 export interface CostSimulatorPayload {
@@ -48,138 +108,189 @@ export interface CostSimulatorPayload {
   }>;
 }
 
+export interface CostSimulatorResult {
+  costPerServePaise: number;
+  costPerServeRupees: number;
+  sellingPriceRupees: number;
+  marginPercent: number;
+  targetMarginPercent: number;
+  meetsTarget: boolean;
+}
+
+/** Human-readable message from an API failure. */
+export function recipeApiError(error: unknown, fallback: string): string {
+  if (error instanceof ApiClientError) {
+    const msg = error.response?.message;
+    if (Array.isArray(msg)) return msg.join(", ");
+    return msg || fallback;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
+const enc = encodeURIComponent;
+
 export const RecipesApi = {
-  /**
-   * Fetch recipes list with search, tabs, filters, and pagination
-   */
   async getRecipes(
     filters: Partial<RecipeFilters> = {},
     page: number = 1,
-    limit: number = 9
+    limit: number = 9,
+    includePrep = false,
   ): Promise<RecipeListResponse> {
-    const params: Record<string, string | number | boolean | undefined> = {
-      search: filters.search || undefined,
-      tab: filters.tab || "ALL",
-      category: filters.category && filters.category !== "ALL" ? filters.category : undefined,
-      station: filters.station && filters.station !== "ALL" ? filters.station : undefined,
-      owner: filters.owner && filters.owner !== "ALL" ? filters.owner : undefined,
-      page,
-      limit,
-    };
+    return apiClient.get<RecipeListResponse>("/admin/recipes", {
+      params: {
+        search: filters.search || undefined,
+        tab: filters.tab || "ALL",
+        category: filters.category && filters.category !== "ALL" ? filters.category : undefined,
+        station: filters.station && filters.station !== "ALL" ? filters.station : undefined,
+        owner: filters.owner && filters.owner !== "ALL" ? filters.owner : undefined,
+        page,
+        limit,
+        includePrep: includePrep || undefined,
+      },
+    });
+  },
 
-    return await apiClient.get<RecipeListResponse>("/admin/recipes", { params });
+  /** Pick-lists (categories, stations, owners, outlets) and the signed-in admin. */
+  async getOptions(): Promise<RecipeOptions> {
+    return apiClient.get<RecipeOptions>("/admin/recipes/options");
+  },
+
+  /** Recipe detail: the active version, or a specific version when `versionId` is given. */
+  async getRecipeById(id: string, versionId?: string): Promise<RecipeDetailItem> {
+    return apiClient.get<RecipeDetailItem>(`/admin/recipes/${enc(id)}`, {
+      params: { versionId },
+    });
+  },
+
+  async getVersionHistory(id: string): Promise<RecipeVersionHistory> {
+    return apiClient.get<RecipeVersionHistory>(`/admin/recipes/${enc(id)}/versions`);
+  },
+
+  async getRecipeVersionComparison(id: string, draftVersionId?: string): Promise<RecipeVersionComparison> {
+    return apiClient.get<RecipeVersionComparison>(`/admin/recipes/${enc(id)}/versions/compare`, {
+      params: { draftVersionId },
+    });
+  },
+
+  async getPilot(id: string): Promise<RecipePilotSummary> {
+    return apiClient.get<RecipePilotSummary>(`/admin/recipes/${enc(id)}/pilot`);
+  },
+
+  async createRecipe(
+    payload: CreateRecipePayload
+  ): Promise<{ id: string; versionId: string; message: string; approvers?: RecipeSignOff[] }> {
+    return apiClient.post("/admin/recipes", payload);
   },
 
   /**
-   * Get single recipe by ID or SKU
+   * "Save draft" in the new-recipe wizard: the first save creates the recipe as a v1 draft, later
+   * saves pass `draft` and update it in place. Only the name and code are required.
    */
-  async getRecipeById(id: string): Promise<RecipeDetailItem> {
-    return await apiClient.get<RecipeDetailItem>(`/admin/recipes/${id}`);
+  async saveNewRecipeDraft(
+    payload: CreateRecipePayload,
+    draft?: { recipeId: string; versionId: string } | null
+  ): Promise<{ id: string; versionId: string; status: string }> {
+    return draft
+      ? apiClient.put(`/admin/recipes/${draft.recipeId}/drafts/${draft.versionId}`, payload)
+      : apiClient.post("/admin/recipes/drafts", payload);
   },
 
-  /**
-   * Get version comparison between draft and live
-   */
-  async getRecipeVersionComparison(id: string): Promise<RecipeVersionComparison> {
-    return await apiClient.get<RecipeVersionComparison>(`/admin/recipes/${id}/versions/compare`);
+  /** Saves a new-recipe draft one last time and sends it for approval. */
+  async submitNewRecipeDraft(
+    draft: { recipeId: string; versionId: string },
+    payload: CreateRecipePayload
+  ): Promise<{ id: string; versionId: string; message: string; approvers?: RecipeSignOff[] }> {
+    return apiClient.post(`/admin/recipes/${draft.recipeId}/drafts/${draft.versionId}/submit`, payload);
   },
 
-  /**
-   * Create new recipe master
-   */
-  async createRecipe(payload: CreateRecipePayload): Promise<{ id: string; message: string }> {
-    return await apiClient.post<{ id: string; message: string }>("/admin/recipes", payload);
+  async updateRecipe(id: string, payload: Partial<CreateRecipePayload>): Promise<{ message: string }> {
+    return apiClient.put(`/admin/recipes/${enc(id)}`, payload);
   },
 
-  /**
-   * Update existing recipe master
-   */
-  async updateRecipe(id: string, payload: Partial<CreateRecipePayload>): Promise<any> {
-    return await apiClient.put(`/admin/recipes/${id}`, payload);
+  /** Archives (soft deletes) the recipe. */
+  async archiveRecipe(id: string): Promise<{ message: string }> {
+    return apiClient.delete(`/admin/recipes/${enc(id)}`);
   },
 
-  /**
-   * Delete or archive a recipe
-   */
-  async deleteRecipe(id: string): Promise<any> {
-    return await apiClient.delete(`/admin/recipes/${id}`);
-  },
-
-  /**
-   * Create new draft version
-   */
-  async createVersion(recipeId: string, payload: any): Promise<any> {
-    return await apiClient.post(`/admin/recipes/${recipeId}/versions`, payload);
-  },
-
-  /**
-   * Sign off or approve a recipe version
-   */
-  async approveVersion(
+  async createVersion(
     recipeId: string,
-    versionId: string,
-    payload: ApproveRecipePayload
-  ): Promise<any> {
-    return await apiClient.post(
-      `/admin/recipes/${recipeId}/versions/${versionId}/approve`,
-      payload
-    );
+    payload: CreateVersionPayload
+  ): Promise<{ message: string; version: { id: string; version_number: number } }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions`, payload);
   },
 
-  /**
-   * Publish version to pilot stores or full network
-   */
+  async discardVersion(recipeId: string, versionId: string): Promise<{ message: string }> {
+    return apiClient.delete(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}`);
+  },
+
+  /** Records the signed-in admin's sign-off. */
+  async approveVersion(recipeId: string, versionId: string, comment?: string): Promise<{ message: string }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/approve`, comment ? { comment } : {});
+  },
+
   async publishVersion(
     recipeId: string,
     versionId: string,
     payload: PublishRecipePayload
-  ): Promise<any> {
-    return await apiClient.post(
-      `/admin/recipes/${recipeId}/versions/${versionId}/publish`,
-      payload
-    );
+  ): Promise<{ message: string; stage: string; storesCount: number; notifiedCount: number }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/publish`, payload);
   },
 
-  /**
-   * Fetch raw ingredients catalog
-   */
-  async getIngredients(): Promise<any[]> {
-    try {
-      return await apiClient.get<any[]>("/admin/recipes/ingredients");
-    } catch {
-      return [];
-    }
+  async extendPilot(recipeId: string, versionId: string, days = 7): Promise<{ message: string; endsAt: string }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/pilot/extend`, { days });
   },
 
-  /**
-   * Simulate BOM cost and margin
-   */
-  async simulateCost(payload: CostSimulatorPayload): Promise<any> {
-    try {
-      return await apiClient.post("/admin/recipes/cost-simulator", payload);
-    } catch {
-      return null;
-    }
+  async rollbackPilot(recipeId: string, versionId: string): Promise<{ message: string }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/pilot/rollback`, {});
   },
 
-  /**
-   * Export Costing & BOM CSV
-   */
+  /** DRAFT / CHANGES_REQUESTED → IN_REVIEW. */
+  async submitVersion(recipeId: string, versionId: string, note?: string): Promise<{ message: string }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/submit`, note ? { note } : {});
+  },
+
+  /** IN_REVIEW → DRAFT (A030.6 "Withdraw"). */
+  async withdrawVersion(recipeId: string, versionId: string): Promise<{ message: string }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/withdraw`, {});
+  },
+
+  async requestChanges(recipeId: string, versionId: string, comment: string): Promise<{ message: string }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/request-changes`, { comment });
+  },
+
+  /** PILOT → LIVE across the network (A033.1 "Roll out"). */
+  async rolloutVersion(
+    recipeId: string,
+    versionId: string,
+    notifyBaristas = true
+  ): Promise<{ message: string; stage: string; storesCount: number; notifiedCount: number }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/rollout`, { notifyBaristas });
+  },
+
+  /** Copies an older version into a new DRAFT (A035.2 → A035.3). */
+  async restoreVersion(
+    recipeId: string,
+    versionId: string,
+    reason: string
+  ): Promise<{ message: string; version_id: string; version_number: number; status: string }> {
+    return apiClient.post(`/admin/recipes/${enc(recipeId)}/versions/${enc(versionId)}/restore`, { reason });
+  },
+
+  async getIngredients(): Promise<RecipeIngredientOption[]> {
+    return apiClient.get<RecipeIngredientOption[]>("/admin/recipes/ingredients");
+  },
+
+  async simulateCost(payload: CostSimulatorPayload): Promise<CostSimulatorResult> {
+    return apiClient.post<CostSimulatorResult>("/admin/recipes/cost-simulator", payload);
+  },
+
+  /** Costing & BOM CSV built by the backend from every active recipe size. */
   async exportCosting(): Promise<{ url: string; filename: string }> {
-    const csvContent =
-      "SKU,Recipe Name,Category,Station,Version,Cost/Serve (INR),Selling Price (INR),Gross Margin (%),Target Margin (%)\n" +
-      "VN-SCCB,Salted Cream Cold Brew,Vietnamese,Bar,v4 live,54.20,280,80.6,75.0\n" +
-      "VN-CPSD,Cà Phê Sữa Đá,Vietnamese,Bar,v3 live,39.70,190,79.1,75.0\n" +
-      "VN-BXIU,Bạc Xỉu,Vietnamese,Bar,v2 live,41.80,210,80.1,75.0\n" +
-      "VN-COCO,Coconut Coffee,Vietnamese,Bar,v3 live,51.20,260,80.3,75.0\n" +
-      "SP-EGGC,Egg Coffee,Specialty,Bar,v2 live,52.00,250,79.2,75.0\n" +
-      "MT-ICML,Iced Matcha Latte,Matcha,Bar,v3 live,58.40,260,77.5,75.0\n" +
-      "BT-BMPN,Bánh Mì Paneer,Bites,Kitchen,v1 live,68.00,220,69.1,70.0\n" +
-      "LB-YCBT,Yuzu Cold Brew Tonic,LAB,Bar,v1 testing,56.50,280,79.8,75.0\n";
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const filename = `bruvi_recipe_bom_costing_${new Date().toISOString().split("T")[0]}.csv`;
-    return { url, filename };
+    const { csv, filename } = await apiClient.get<{ csv: string; filename: string }>(
+      "/admin/recipes/export/costing"
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    return { url: URL.createObjectURL(blob), filename };
   },
 };

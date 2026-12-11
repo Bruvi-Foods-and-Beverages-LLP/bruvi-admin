@@ -1,184 +1,192 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, KeyRound, Plus, ShieldCheck, Trash2, Unlock, Users, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  CheckCircle2,
+  ChevronDown,
+  Search,
+  Send,
+  Users,
+  X,
+} from "lucide-react";
 import { StoreEntity } from "@/store/slices/stores-slice";
-import { ConfirmActionDialog } from "../devices/confirm-action-dialog";
+import { InviteStaffDrawer } from "@/components/staff/invite-staff-drawer";
+import { StaffApi, StaffListApiResponse, StaffRoleApiRow } from "@/lib/api/staff";
+import { StaffOnboardingApi } from "@/lib/api/staff-onboarding";
+import { useStaffEvents } from "@/hooks/use-staff-events";
 import { cn } from "@/lib/utils/cn";
 
-export interface StoreStaffMember {
-  id: string;
-  userId: string;
-  displayName: string;
-  roleLabel: string;
-  role: string;
-  email: string | null;
-  phoneNumber: string | null;
-  hasPin: boolean;
-  canUnlockStations: boolean;
-  isOnShift: boolean;
-  isPinLocked: boolean;
-  failedAttempts: number;
-}
+type StaffDirectoryRow = StaffListApiResponse["staff"][number];
 
 interface StoreStaffTabProps {
   store: StoreEntity;
+  inviteOpen?: boolean;
+  onOpenInvite?: () => void;
+  onCloseInvite?: () => void;
 }
 
-async function staffRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: "include",
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-  const json = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(
-      (json && typeof json.message === "string" && json.message) ||
-        `Request failed (${res.status})`
-    );
-  }
-  return (json && "data" in json ? json.data : json) as T;
+type StaffFilterChip = "ALL" | "ON_SHIFT" | "OFF";
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "ST";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function StoreStaffTab({ store }: StoreStaffTabProps) {
-  const storeKey = store.code || store.id;
-  const [staff, setStaff] = React.useState<StoreStaffMember[]>([]);
+function getAvatarTone(roleName: string): string {
+  const r = roleName.toLowerCase();
+  if (r.includes("manager")) return "bg-category-coffee-surface text-category-coffee";
+  if (r.includes("lead")) return "bg-category-matcha-surface text-category-matcha";
+  if (r.includes("barista")) return "bg-info-surface text-info";
+  return "bg-background-subtle text-text-secondary";
+}
+
+function formatClockTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d
+    .toLocaleTimeString("en-IN", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    })
+    .toLowerCase();
+}
+
+function formatShortDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+export function StoreStaffTab({
+  store,
+  inviteOpen = false,
+  onOpenInvite,
+  onCloseInvite,
+}: StoreStaffTabProps) {
+  const router = useRouter();
+  const [staff, setStaff] = React.useState<StaffDirectoryRow[]>([]);
+  const [rolesList, setRolesList] = React.useState<StaffRoleApiRow[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
-  const [banner, setBanner] = React.useState<string | null>(null);
-  const [isAdding, setIsAdding] = React.useState(false);
+  const [banner, setBanner] = React.useState<{ text: string; tone: "success" | "error" } | null>(
+    null,
+  );
+  const [resendingHireId, setResendingHireId] = React.useState<string | null>(null);
 
-  // Add staff form
-  const [fullName, setFullName] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [role, setRole] = React.useState<"BARISTA" | "CASHIER" | "SHIFT_LEAD" | "STORE_MANAGER">("BARISTA");
-  const [roleLabel, setRoleLabel] = React.useState("Barista · Bar 1");
-  const [pin, setPin] = React.useState("");
-  const [canUnlockStations, setCanUnlockStations] = React.useState(false);
+  // Toolbar filters (Figma 474:225264)
+  const [search, setSearch] = React.useState("");
+  const [activeChip, setActiveChip] = React.useState<StaffFilterChip>("ALL");
+  const [roleFilter, setRoleFilter] = React.useState<string>("ALL");
 
-  // Inline PIN reset
-  const [resettingId, setResettingId] = React.useState<string | null>(null);
-  const [newPin, setNewPin] = React.useState("");
-  const [pendingConfirm, setPendingConfirm] = React.useState<{
-    title: string;
-    description: string;
-    confirmLabel: string;
-    destructive?: boolean;
-    onConfirm: () => void;
-  } | null>(null);
+  // Invite drawer state
+  const [internalInviteOpen, setInternalInviteOpen] = React.useState(false);
+  const isInviteModalOpen = inviteOpen || internalInviteOpen;
+  const closeInviteModal = () => {
+    setInternalInviteOpen(false);
+    onCloseInvite?.();
+  };
+  const openInviteModal = () => {
+    if (onOpenInvite) onOpenInvite();
+    else setInternalInviteOpen(true);
+  };
 
-  const loadStaff = React.useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const res = await staffRequest<{ staff: StoreStaffMember[] }>(
-        `/api/proxy/v1/admin/outlets/${encodeURIComponent(storeKey)}/staff`
-      );
-      setStaff(res.staff ?? []);
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Failed to load store staff");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [storeKey]);
+  const loadStaff = React.useCallback(
+    async (quiet = false) => {
+      if (!quiet) setIsLoading(true);
+      try {
+        const res = await StaffApi.listStaff({
+          store: store.id,
+          limit: 100,
+        });
+        setStaff(res?.staff ?? []);
+      } catch (err) {
+        setBanner({
+          text: err instanceof Error ? err.message : "Failed to load store staff",
+          tone: "error",
+        });
+      } finally {
+        if (!quiet) setIsLoading(false);
+      }
+    },
+    [store.id],
+  );
 
   React.useEffect(() => {
-    if (storeKey) void loadStaff();
-  }, [storeKey, loadStaff]);
+    if (store.id) void loadStaff();
+  }, [store.id, loadStaff]);
 
-  const handleAddStaff = async (e: React.FormEvent) => {
-    e.preventDefault();
+  React.useEffect(() => {
+    StaffApi.listRoles()
+      .then((res) => {
+        if (res?.roles) setRolesList(res.roles);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Refresh quietly when staff events arrive over SSE
+  useStaffEvents(() => void loadStaff(true));
+
+  const handleResendInvite = async (e: React.MouseEvent, hireId: string, name: string) => {
+    e.stopPropagation();
+    setResendingHireId(hireId);
     try {
-      const res = await staffRequest<{ member: StoreStaffMember; message: string }>(
-        `/api/proxy/v1/admin/outlets/${encodeURIComponent(storeKey)}/staff`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            fullName,
-            email: email || undefined,
-            role,
-            roleLabel,
-            pin,
-            canUnlockStations,
-          }),
-        }
-      );
-      setStaff((prev) => [...prev.filter((m) => m.id !== res.member.id), res.member]);
-      setBanner(res.message);
-      setFullName("");
-      setEmail("");
-      setPin("");
-      setIsAdding(false);
+      await StaffOnboardingApi.resendInvite(hireId);
+      setBanner({ text: `Invite resent to ${name}.`, tone: "success" });
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Failed to add staff member");
+      setBanner({
+        text: err instanceof Error ? err.message : "Failed to resend invite",
+        tone: "error",
+      });
+    } finally {
+      setResendingHireId(null);
     }
   };
 
-  const handleResetPin = async (staffId: string) => {
-    if (!/^\d{4}$/.test(newPin)) {
-      setBanner("PIN must be exactly 4 digits.");
-      return;
-    }
-    try {
-      const res = await staffRequest<{ member: StoreStaffMember; message: string }>(
-        `/api/proxy/v1/admin/outlets/${encodeURIComponent(storeKey)}/staff/${encodeURIComponent(staffId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ pin: newPin }),
-        }
-      );
-      setStaff((prev) => prev.map((m) => (m.id === staffId ? res.member : m)));
-      setBanner(`Updated KDS PIN for ${res.member.displayName}.`);
-      setResettingId(null);
-      setNewPin("");
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Failed to update PIN");
-    }
-  };
+  const onShiftStaff = staff.filter((s) => s.status === "ON_SHIFT");
+  const offTodayCount = staff.filter((s) => s.status === "OFF" || s.status === "LEAVE").length;
+  const invitedCount = staff.filter((s) => s.status === "INVITED" || s.status === "ACCEPTED").length;
 
-  const handleToggleShift = async (member: StoreStaffMember) => {
-    try {
-      const res = await staffRequest<{ member: StoreStaffMember; message: string }>(
-        `/api/proxy/v1/admin/outlets/${encodeURIComponent(storeKey)}/staff/${encodeURIComponent(member.id)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ isOnShift: !member.isOnShift }),
-        }
-      );
-      setStaff((prev) => prev.map((m) => (m.id === member.id ? res.member : m)));
-      setBanner(res.message);
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Failed to update shift");
+  const filteredStaff = staff.filter((member) => {
+    if (activeChip === "ON_SHIFT" && member.status !== "ON_SHIFT") return false;
+    if (activeChip === "OFF" && member.status !== "OFF" && member.status !== "LEAVE") return false;
+    if (roleFilter !== "ALL" && member.roleId !== roleFilter) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      const certs = member.certifications.map((c) => c.label).join(" ");
+      const hay = `${member.name} ${member.roleName} ${member.empCode} ${certs}`.toLowerCase();
+      if (!hay.includes(q)) return false;
     }
-  };
+    return true;
+  });
 
-  const handleUnlock = async (staffId: string) => {
-    try {
-      const res = await staffRequest<{ member: StoreStaffMember; message: string }>(
-        `/api/proxy/v1/admin/outlets/${encodeURIComponent(storeKey)}/staff/${encodeURIComponent(staffId)}/unlock`,
-        { method: "POST" }
-      );
-      setStaff((prev) => prev.map((m) => (m.id === staffId ? res.member : m)));
-      setBanner(res.message);
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Failed to unlock PIN");
+  // Group on-shift staff by role for the "On shift now" card
+  const shiftCoverage = React.useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const member of onShiftStaff) {
+      const key = member.roleName || "Staff";
+      const list = groups.get(key) ?? [];
+      list.push(member.name);
+      groups.set(key, list);
     }
-  };
+    return Array.from(groups.entries());
+  }, [onShiftStaff]);
 
-  const handleRemove = async (staffId: string) => {
-    try {
-      const res = await staffRequest<{ removedId: string; message: string }>(
-        `/api/proxy/v1/admin/outlets/${encodeURIComponent(storeKey)}/staff/${encodeURIComponent(staffId)}`,
-        { method: "DELETE" }
-      );
-      setStaff((prev) => prev.filter((m) => m.id !== res.removedId));
-      setBanner(res.message);
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Failed to remove staff");
-    }
-  };
+  // Certification & onboarding summary from real staff data (Figma 474:225521)
+  const fostacCount = staff.filter((m) =>
+    m.certifications.some((c) => c.code === "FOOD_SAFETY" || c.label.toLowerCase().includes("fostac")),
+  ).length;
+  const expiringMembers = staff.filter((m) =>
+    m.certifications.some((c) => c.status === "expiring" || c.status === "expired"),
+  );
+
+  const nowTimeLabel = new Date()
+    .toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })
+    .toLowerCase();
 
   if (isLoading) {
     return (
@@ -191,15 +199,22 @@ export function StoreStaffTab({ store }: StoreStaffTabProps) {
   return (
     <div className="flex flex-col gap-6">
       {banner && (
-        <div className="rounded-[12px] border border-success/30 bg-success-surface px-4 py-3 flex items-center justify-between gap-3 text-body-s font-semibold text-success animate-alert-in">
+        <div
+          className={cn(
+            "rounded-[12px] border px-4 py-3 flex items-center justify-between gap-3 text-body-s font-semibold animate-alert-in",
+            banner.tone === "error"
+              ? "border-error/30 bg-error-surface text-error"
+              : "border-success/30 bg-success-surface text-success",
+          )}
+        >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{banner}</span>
+            <span>{banner.text}</span>
           </div>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="text-success hover:text-text cursor-pointer"
+            className="hover:text-text cursor-pointer"
             aria-label="Dismiss notification"
           >
             <X className="h-4 w-4" />
@@ -207,296 +222,331 @@ export function StoreStaffTab({ store }: StoreStaffTabProps) {
         </div>
       )}
 
-      <div className="rounded-[16px] border border-border bg-surface overflow-hidden">
-        <div className="px-6 py-4 border-b border-border flex items-center justify-between gap-4">
-          <div>
-            <h3 className="text-heading-s text-text">Store staff & KDS PINs</h3>
-            <p className="text-caption text-text-muted mt-0.5">
-              {staff.filter((s) => s.isOnShift).length} on shift · {staff.length} assigned to{" "}
-              {store.name}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsAdding((v) => !v)}
-            className="h-9 px-4 rounded-[10px] bg-primary hover:bg-navy-900 text-label font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add staff member</span>
-          </button>
-        </div>
-
-        {isAdding && (
-          <form
-            onSubmit={handleAddStaff}
-            className="p-6 border-b border-border bg-gray-50/60 grid grid-cols-1 md:grid-cols-6 gap-3 items-end"
-          >
-            <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="text-caption-bold text-text">Full name</span>
+      {/* Main Two-Column Layout (Figma 474:225262: 712px Table Card + 400px Sidebar) */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-6 items-start">
+        {/* Left Column: Staff Directory Card (Figma 474:225263) */}
+        <div className="min-w-0 rounded-[16px] border border-border bg-surface overflow-hidden">
+          {/* Toolbar (Figma 474:225264) */}
+          <div className="px-5 py-4 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[160px] sm:max-w-[200px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-muted" />
               <input
                 type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Arjun S."
-                className="h-10 rounded-[10px] border border-border-input bg-surface px-3 text-body-s text-text focus:outline-none focus:border-primary"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search staff"
+                className="w-full h-9 pl-9 pr-3 rounded-[12px] bg-background-subtle text-body-s text-text placeholder:text-text-muted outline-none focus:ring-2 focus:ring-focus-halo"
               />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-caption-bold text-text">Role</span>
+            </div>
+
+            {(
+              [
+                { id: "ALL", label: `All · ${staff.length}` },
+                { id: "ON_SHIFT", label: `On shift · ${onShiftStaff.length}` },
+                { id: "OFF", label: `Off today · ${offTodayCount}` },
+              ] as const
+            ).map((chip) => {
+              const isActive = activeChip === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setActiveChip(chip.id)}
+                  className={cn(
+                    "h-9 px-3 rounded-[18px] text-label transition-colors cursor-pointer whitespace-nowrap",
+                    isActive
+                      ? "bg-surface-inverse text-text-inverse font-bold"
+                      : "bg-surface border border-border text-text font-semibold hover:bg-background-subtle",
+                  )}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+
+            <div className="relative ml-auto">
               <select
-                value={role}
-                onChange={(e) => {
-                  const next = e.target.value as typeof role;
-                  setRole(next);
-                  setCanUnlockStations(next === "SHIFT_LEAD" || next === "STORE_MANAGER");
-                }}
-                className="h-10 rounded-[10px] border border-border-input bg-surface px-3 text-body-s text-text focus:outline-none focus:border-primary"
+                aria-label="Filter by role"
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="h-9 appearance-none pl-3.5 pr-8 rounded-[12px] border border-border-strong bg-surface text-label-semi text-text cursor-pointer outline-none focus:border-focus"
               >
-                <option value="BARISTA">Barista</option>
-                <option value="CASHIER">Cashier</option>
-                <option value="SHIFT_LEAD">Shift lead</option>
-                <option value="STORE_MANAGER">Store manager</option>
+                <option value="ALL">Role: Any</option>
+                {rolesList.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
               </select>
-            </label>
-            <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="text-caption-bold text-text">Station / Role label</span>
-              <input
-                type="text"
-                required
-                value={roleLabel}
-                onChange={(e) => setRoleLabel(e.target.value)}
-                placeholder="Barista · Bar 1"
-                className="h-10 rounded-[10px] border border-border-input bg-surface px-3 text-body-s text-text focus:outline-none focus:border-primary"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-caption-bold text-text">4-digit PIN</span>
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="\d{4}"
-                maxLength={4}
-                required
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                placeholder="1234"
-                className="h-10 rounded-[10px] border border-border-input bg-surface px-3 text-body-s text-text focus:outline-none focus:border-primary"
-              />
-            </label>
-            <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="text-caption-bold text-text">Email (optional)</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="arjun@bruvi.coffee"
-                className="h-10 rounded-[10px] border border-border-input bg-surface px-3 text-body-s text-text focus:outline-none focus:border-primary"
-              />
-            </label>
-            <label className="flex items-center gap-2 h-10 md:col-span-2 text-body-s text-text cursor-pointer">
-              <input
-                type="checkbox"
-                checked={canUnlockStations}
-                onChange={(e) => setCanUnlockStations(e.target.checked)}
-                className="h-4 w-4 rounded border-border-input"
-              />
-              <span>Can unlock locked KDS PINs</span>
-            </label>
-            <div className="flex items-center justify-end gap-2 md:col-span-2">
-              <button
-                type="button"
-                onClick={() => setIsAdding(false)}
-                className="h-10 px-4 rounded-[10px] border border-border-input bg-surface text-label text-text cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="h-10 px-5 rounded-[10px] bg-primary hover:bg-navy-900 text-label font-bold text-white cursor-pointer"
-              >
-                Save staff
-              </button>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary" />
             </div>
-          </form>
-        )}
-
-        {staff.length === 0 ? (
-          <div className="px-6 py-14 flex flex-col items-center justify-center text-center gap-4">
-            <div className="h-12 w-12 rounded-[14px] bg-gray-50 border border-border flex items-center justify-center text-text-muted">
-              <Users className="h-6 w-6" />
-            </div>
-            <div className="max-w-[380px]">
-              <h4 className="text-heading-s text-text">Assign your first team member</h4>
-              <p className="text-body-s text-text-muted mt-1">
-                Add baristas, kitchen staff, and shift leads with 4-digit PINs so they can sign in on paired KDS displays.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsAdding(true)}
-              className="h-10 px-5 rounded-[12px] bg-primary hover:bg-navy-900 text-label font-bold text-white inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Add first staff member</span>
-            </button>
           </div>
-        ) : (
+
+          {/* Full-bleed Table (Figma 474:225285) */}
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-border text-caption-bold text-text-muted uppercase tracking-wider">
-                  <th className="py-3 px-6">Member</th>
-                  <th className="py-3 px-4">Role / Station</th>
-                  <th className="py-3 px-4">KDS PIN</th>
-                  <th className="py-3 px-4">Shift</th>
-                  <th className="py-3 px-6 text-right">Actions</th>
+                <tr className="h-9 bg-background-subtle border-y border-border text-[12px] leading-4 font-bold uppercase tracking-[0.04em] text-text-secondary whitespace-nowrap">
+                  <th className="pl-5 pr-3">Staff</th>
+                  <th className="px-3">Role</th>
+                  <th className="px-3">Today’s shift</th>
+                  <th className="pl-3 pr-5">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
-                {staff.map((member) => (
-                  <tr key={member.id} className="hover:bg-gray-50/60 transition-colors">
-                    <td className="py-3.5 px-6">
-                      <div className="flex items-center gap-2">
-                        <span className="text-body-s font-bold text-text">
-                          {member.displayName}
-                        </span>
-                        {member.canUnlockStations && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-brand text-primary text-caption-bold">
-                            <ShieldCheck className="h-3 w-3" />
-                            <span>Lead</span>
-                          </span>
-                        )}
-                      </div>
-                      {member.email && (
-                        <div className="text-caption text-text-muted">{member.email}</div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-body-s text-text">
-                      {member.roleLabel}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      {member.isPinLocked ? (
-                        <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full bg-error-surface text-error text-caption-bold">
-                          Locked ({member.failedAttempts} tries)
-                        </span>
-                      ) : member.hasPin ? (
-                        <span className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full bg-success-surface text-success text-caption-bold">
-                          4-digit PIN set
-                        </span>
-                      ) : (
-                        <span className="text-caption text-warning">No PIN set</span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleShift(member)}
-                        className={cn(
-                          "h-6 px-2.5 rounded-full text-caption-bold cursor-pointer",
-                          member.isOnShift
-                            ? "bg-success-surface text-success"
-                            : "bg-gray-100 text-text-muted"
-                        )}
-                      >
-                        {member.isOnShift ? "On shift" : "Off shift"}
-                      </button>
-                    </td>
-                    <td className="py-3.5 px-6">
-                      <div className="flex items-center justify-end gap-2">
-                        {resettingId === member.id ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="password"
-                              inputMode="numeric"
-                              maxLength={4}
-                              value={newPin}
-                              onChange={(e) =>
-                                setNewPin(e.target.value.replace(/\D/g, "").slice(0, 4))
-                              }
-                              placeholder="4 digits"
-                              autoFocus
-                              className="h-8 w-24 rounded-[8px] border border-primary bg-surface px-2 text-caption text-text focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleResetPin(member.id)}
-                              className="h-8 px-3 rounded-[8px] bg-primary text-caption-bold text-white cursor-pointer"
-                            >
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setResettingId(null);
-                                setNewPin("");
-                              }}
-                              className="h-8 px-2.5 rounded-[8px] border border-border-input text-caption text-text-muted cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
+              <tbody>
+                {filteredStaff.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-5 py-14 text-center">
+                      <div className="flex flex-col items-center justify-center gap-3">
+                        <div className="h-12 w-12 rounded-[14px] bg-background-subtle border border-border flex items-center justify-center text-text-muted">
+                          <Users className="h-6 w-6" />
+                        </div>
+                        <div className="max-w-[360px]">
+                          <p className="text-body-s font-bold text-text">
+                            {staff.length === 0
+                              ? `No staff assigned to ${store.name} yet`
+                              : "No matching staff members"}
+                          </p>
+                          <p className="text-caption text-text-muted mt-1">
+                            {staff.length === 0
+                              ? "Invite baristas, shift leads, or managers to this store."
+                              : "Try clearing your search or changing the role filter."}
+                          </p>
+                        </div>
+                        {staff.length === 0 && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setResettingId(member.id);
-                              setNewPin("");
-                            }}
-                            className="h-8 px-3 rounded-[8px] border border-border-input bg-surface text-caption-bold text-text hover:bg-gray-50 inline-flex items-center gap-1 cursor-pointer"
+                            onClick={openInviteModal}
+                            className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-label text-on-primary cursor-pointer"
                           >
-                            <KeyRound className="h-3 w-3" />
-                            <span>Set PIN</span>
+                            Invite staff
                           </button>
                         )}
-                        {member.isPinLocked && (
-                          <button
-                            type="button"
-                            onClick={() => handleUnlock(member.id)}
-                            className="h-8 px-3 rounded-[8px] border border-border-input bg-surface text-caption-bold text-primary hover:bg-gray-50 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Unlock className="h-3 w-3" />
-                            <span>Unlock</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPendingConfirm({
-                              title: `Remove ${member.displayName}?`,
-                              description:
-                                "They will no longer appear on paired KDS displays for this store.",
-                              confirmLabel: "Remove staff",
-                              destructive: true,
-                              onConfirm: () => {
-                                void handleRemove(member.id);
-                                setPendingConfirm(null);
-                              },
-                            })
-                          }
-                          className="h-8 px-2.5 rounded-[8px] border border-border-input bg-surface text-caption-bold text-error hover:bg-error-surface inline-flex items-center gap-1 cursor-pointer"
-                          aria-label={`Remove ${member.displayName}`}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
                       </div>
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredStaff.map((member) => {
+                    const clockInLabel = formatClockTime(member.clockedInAt);
+                    const invitedDate = formatShortDate(member.invitedAt);
+                    const certSummary =
+                      member.certifications.length > 0
+                        ? member.certifications.map((c) => c.label).join(" · ")
+                        : member.empCode;
+
+                    const statusBadge =
+                      member.status === "ON_SHIFT"
+                        ? { label: "On shift", cls: "bg-success-surface text-success" }
+                        : member.status === "LEAVE"
+                          ? { label: "On leave", cls: "bg-warning-surface text-warning" }
+                          : member.status === "INVITED"
+                            ? { label: "Invited", cls: "bg-info-surface text-info" }
+                            : member.status === "ACCEPTED"
+                              ? { label: "Accepted", cls: "bg-warning-surface text-warning" }
+                              : { label: "Off today", cls: "bg-background-subtle text-text-muted" };
+
+                    const targetHref =
+                      member.isPendingOnboarding && member.hireId
+                        ? `/staff/onboarding?hire=${member.hireId}`
+                        : `/staff/${member.id}`;
+
+                    return (
+                      <tr
+                        key={member.id}
+                        onClick={() => router.push(targetHref)}
+                        className="min-h-[56px] border-b border-border last:border-b-0 hover:bg-background-subtle/50 transition-colors cursor-pointer"
+                      >
+                        <td className="pl-5 pr-3 py-2.5">
+                          <div className="flex items-center gap-3">
+                            <div
+                              className={cn(
+                                "h-9 w-9 rounded-full flex items-center justify-center text-caption-bold shrink-0",
+                                getAvatarTone(member.roleName),
+                              )}
+                            >
+                              {getInitials(member.name)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-body-s font-bold text-text truncate">
+                                {member.name}
+                              </div>
+                              <div className="text-caption text-text-muted truncate">
+                                {certSummary}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="px-3 py-2.5 text-body-s text-text whitespace-nowrap">
+                          {member.roleName}
+                        </td>
+
+                        <td className="px-3 py-2.5">
+                          <div className="text-body-s text-text whitespace-nowrap">
+                            {member.status === "ON_SHIFT"
+                              ? "Active shift"
+                              : member.status === "INVITED"
+                                ? "Invite pending"
+                                : member.status === "ACCEPTED"
+                                  ? "Onboarding"
+                                  : "Not scheduled"}
+                          </div>
+                          <div className="text-caption text-text-muted whitespace-nowrap">
+                            {member.status === "ON_SHIFT" && clockInLabel
+                              ? `Clocked in ${clockInLabel}`
+                              : member.status === "INVITED" && invitedDate
+                                ? `Sent ${invitedDate}`
+                                : member.status === "LEAVE"
+                                  ? "On leave"
+                                  : "Standby"}
+                          </div>
+                        </td>
+
+                        <td className="pl-3 pr-5 py-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={cn(
+                                "inline-flex items-center h-6 px-2 rounded-[12px] text-caption-bold whitespace-nowrap",
+                                statusBadge.cls,
+                              )}
+                            >
+                              {statusBadge.label}
+                            </span>
+
+                            {member.status === "INVITED" && member.hireId && (
+                              <button
+                                type="button"
+                                disabled={resendingHireId === member.hireId}
+                                onClick={(e) =>
+                                  void handleResendInvite(e, member.hireId!, member.name)
+                                }
+                                title="Resend invite"
+                                className="inline-flex items-center gap-1 text-caption-bold text-text-brand hover:underline cursor-pointer disabled:opacity-50"
+                              >
+                                <Send className="h-3 w-3" />
+                                <span>Resend</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
-        )}
+        </div>
+
+        {/* Right Column: On Shift Now + Certifications (Figma 474:225489 + 474:225521) */}
+        <div className="w-full flex flex-col gap-6">
+          {/* Card 1: On shift now (Dark Inverse Card) */}
+          <div className="rounded-[16px] bg-surface-inverse p-5 flex flex-col gap-4 text-text-inverse">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-body-s text-text-inverse-secondary">On shift now</span>
+              <span className="text-caption text-text-inverse-muted tnum">{nowTimeLabel}</span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-price-xl text-white tnum">{onShiftStaff.length}</span>
+              {onShiftStaff.length > 0 && (
+                <div className="flex items-center gap-1 flex-wrap justify-end">
+                  {onShiftStaff.slice(0, 6).map((m) => (
+                    <span
+                      key={m.id}
+                      title={m.name}
+                      className="h-8 w-8 rounded-full bg-surface-inverse-raised border border-white/15 flex items-center justify-center text-caption-bold text-white"
+                    >
+                      {getInitials(m.name)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-accent/40 pt-4 flex flex-col gap-2">
+              {shiftCoverage.length === 0 ? (
+                <p className="text-caption text-text-inverse-muted">
+                  No staff members are currently clocked into a shift.
+                </p>
+              ) : (
+                shiftCoverage.map(([group, names]) => (
+                  <div key={group} className="flex items-center justify-between gap-3 text-body-s">
+                    <span className="text-text-inverse-secondary shrink-0">{group}</span>
+                    <span className="text-white font-semibold truncate text-right">
+                      {names.join(" · ")}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {store.status === "Busy mode" && (
+              <div className="rounded-[16px] bg-surface-inverse-raised p-3 text-caption text-white">
+                Busy mode on — consider calling in standby staff if queue time rises.
+              </div>
+            )}
+          </div>
+
+          {/* Card 2: Certifications (Figma 474:225521) */}
+          <div className="rounded-[16px] border border-border bg-surface p-5 flex flex-col gap-3">
+            <h3 className="font-sans text-[18px] leading-[26px] font-extrabold text-text">
+              Certifications
+            </h3>
+
+            <div className="flex items-center justify-between gap-2 text-body-s">
+              <span className="text-text-secondary">FSSAI FoSTaC</span>
+              <span className="font-bold text-text tnum">
+                {fostacCount} of {staff.length}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-body-s">
+              <span className="text-text-secondary">On shift now</span>
+              <span className="font-bold text-text tnum">
+                {onShiftStaff.length} of {staff.length}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-body-s">
+              <span className="text-text-secondary">Pending invites</span>
+              <span
+                className={cn(
+                  "font-bold tnum",
+                  invitedCount > 0 ? "text-info" : "text-success",
+                )}
+              >
+                {invitedCount > 0 ? `${invitedCount} pending` : "None"}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-body-s">
+              <span className="text-text-secondary">Expiring in 30 days</span>
+              <span
+                className={cn(
+                  "font-bold tnum",
+                  expiringMembers.length > 0 ? "text-warning" : "text-success",
+                )}
+              >
+                {expiringMembers.length > 0
+                  ? `${expiringMembers.length} · ${expiringMembers[0].name}`
+                  : "None"}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <ConfirmActionDialog
-        open={pendingConfirm !== null}
-        title={pendingConfirm?.title ?? ""}
-        description={pendingConfirm?.description ?? ""}
-        confirmLabel={pendingConfirm?.confirmLabel ?? "Confirm"}
-        destructive={pendingConfirm?.destructive}
-        onConfirm={() => pendingConfirm?.onConfirm()}
-        onCancel={() => setPendingConfirm(null)}
+      {/* Exact same InviteStaffDrawer & StaffOnboardingApi.quickInvite as Staff module */}
+      <InviteStaffDrawer
+        open={isInviteModalOpen}
+        onClose={closeInviteModal}
+        defaultOutletId={store.id}
+        onInvited={({ fullName }) => {
+          closeInviteModal();
+          setBanner({ text: `Invite sent to ${fullName}.`, tone: "success" });
+          void loadStaff(true);
+        }}
       />
     </div>
   );

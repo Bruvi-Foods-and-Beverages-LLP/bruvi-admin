@@ -2,14 +2,14 @@ import * as React from "react";
 import { AlertCircle, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
-/** Shared control chrome: 40px, 12px radius, 1px border -> 2px navy on focus (matches Stores forms). */
+/** Shared control chrome: 48px, 12px radius, 1px border -> 2px focus border + sky halo (Figma 474:223044). */
 export function formControlClass(invalid?: boolean) {
   return cn(
-    "w-full h-10 px-3 rounded-[12px] bg-white text-body-s text-text placeholder:text-gray-400 transition-all outline-none",
-    "disabled:cursor-not-allowed disabled:bg-background-subtle disabled:text-gray-400",
+    "w-full h-12 px-4 rounded-[12px] bg-surface text-body text-text placeholder:text-text-muted transition-all outline-none",
+    "disabled:cursor-not-allowed disabled:bg-background-subtle disabled:text-text-muted",
     invalid
       ? "border-2 border-error shadow-[0px_0px_0px_3px_rgba(252,232,230,1)]"
-      : "border border-border-input hover:border-border-strong focus:border-2 focus:border-primary"
+      : "border border-border-input hover:border-border-strong focus:border-2 focus:border-focus focus:shadow-[0px_0px_0px_3px_rgba(205,233,249,1)]"
   );
 }
 
@@ -28,7 +28,7 @@ interface FormFieldProps {
 
 export function FormField({ label, htmlFor, required, hint, error, counter, className, children }: FormFieldProps) {
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={htmlFor} className="text-label text-text">
           {label}
@@ -53,19 +53,38 @@ export interface FormInputProps extends React.InputHTMLAttributes<HTMLInputEleme
   invalid?: boolean;
   /** Static text before the value, e.g. ₹ */
   prefix?: string;
+  /** Trailing adornment inside the control, e.g. a verification check icon */
+  suffix?: React.ReactNode;
 }
 
 export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
-  ({ className, invalid, prefix, ...props }, ref) => {
-    if (!prefix) {
+  ({ className, invalid, prefix, suffix, ...props }, ref) => {
+    if (!prefix && !suffix) {
       return <input ref={ref} aria-invalid={invalid} className={cn(formControlClass(invalid), className)} {...props} />;
     }
     return (
       <div className="relative">
-        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-body-s font-bold text-text-muted">
-          {prefix}
-        </span>
-        <input ref={ref} aria-invalid={invalid} className={cn(formControlClass(invalid), "pl-7", className)} {...props} />
+        {prefix && (
+          <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-body font-bold text-text-muted">
+            {prefix}
+          </span>
+        )}
+        <input
+          ref={ref}
+          aria-invalid={invalid}
+          className={cn(
+            formControlClass(invalid),
+            prefix && "pl-8",
+            suffix && "pr-10",
+            className
+          )}
+          {...props}
+        />
+        {suffix && (
+          <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center">
+            {suffix}
+          </span>
+        )}
       </div>
     );
   }
@@ -84,19 +103,19 @@ export const FormSelect = React.forwardRef<HTMLSelectElement, FormSelectProps>(
       {dotColor && (
         <span
           aria-hidden
-          className="pointer-events-none absolute left-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
+          className="pointer-events-none absolute left-4 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
           style={{ backgroundColor: dotColor }}
         />
       )}
       <select
         ref={ref}
         aria-invalid={invalid}
-        className={cn(formControlClass(invalid), "appearance-none pr-9 cursor-pointer", dotColor && "pl-7", className)}
+        className={cn(formControlClass(invalid), "appearance-none pr-10 cursor-pointer", dotColor && "pl-8", className)}
         {...props}
       >
         {children}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+      <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-text-secondary" />
     </div>
   )
 );
@@ -107,7 +126,7 @@ export const FormTextarea = React.forwardRef<HTMLTextAreaElement, React.Textarea
     <textarea
       ref={ref}
       aria-invalid={invalid}
-      className={cn(formControlClass(invalid), "h-auto min-h-24 resize-none py-2.5", className)}
+      className={cn(formControlClass(invalid), "h-auto min-h-24 resize-none py-3", className)}
       {...props}
     />
   )

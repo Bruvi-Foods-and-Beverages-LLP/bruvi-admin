@@ -83,7 +83,7 @@ export function SubscriptionDetail({ id }: { id: string }) {
   if (error) return <LoadErrorNotice error={error} onRetry={load} what="this subscription" />;
   if (!detail) {
     return (
-      <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6">
+      <div className="w-full flex flex-col gap-6">
         <Shimmer className="h-24 w-96" />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[720fr_400fr]">
           <Shimmer className="h-[232px] rounded-lg" />
@@ -104,7 +104,7 @@ export function SubscriptionDetail({ id }: { id: string }) {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1136px] flex-col gap-6 pb-10">
+    <div className="w-full flex flex-col gap-6 pb-10">
       <div className="flex flex-col gap-4">
         <PageHeading
           breadcrumb={[

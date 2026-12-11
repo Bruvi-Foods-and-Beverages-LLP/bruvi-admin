@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils/cn";
+import type { AnalyticsRange } from "@/lib/analytics/use-analytics";
 import { AnalyticsSectionTab } from "@/types/analytics";
 
 interface AnalyticsModuleHeaderProps {
@@ -74,5 +76,26 @@ export function AnalyticsTabBar({ active }: { active: AnalyticsSectionTab }) {
         );
       })}
     </nav>
+  );
+}
+
+export function AnalyticsRangeSelect({
+  value,
+  onChange,
+}: {
+  value: AnalyticsRange;
+  onChange: (days: AnalyticsRange) => void;
+}) {
+  return (
+    <Select
+      leftIcon="calendar"
+      aria-label="Date range"
+      value={String(value)}
+      onChange={(e) => onChange(Number(e.target.value) as AnalyticsRange)}
+    >
+      <option value="7">Last 7 days</option>
+      <option value="30">Last 30 days</option>
+      <option value="90">Last 90 days</option>
+    </Select>
   );
 }

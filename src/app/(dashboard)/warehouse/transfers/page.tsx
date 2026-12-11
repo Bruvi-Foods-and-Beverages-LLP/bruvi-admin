@@ -3,9 +3,24 @@ import { WarehouseTransfersView } from "@/components/warehouse/warehouse-transfe
 
 export const metadata: Metadata = {
   title: "Outbound Transfers · Warehouse · BRUVI HQ",
-  description: "Warehouse pick/pack/dispatch Kanban, FEFO bin picks, and hand-off signatures.",
 };
 
-export default function WarehouseTransfersPage() {
-  return <WarehouseTransfersView />;
+const first = (value: string | string[] | undefined) =>
+  Array.isArray(value) ? value[0] : value;
+
+export default async function WarehousePage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    location_id?: string | string[];
+    transfer_id?: string | string[];
+  }>;
+}) {
+  const query = await searchParams;
+  return (
+    <WarehouseTransfersView
+      locationId={first(query.location_id)}
+      transferId={first(query.transfer_id)}
+    />
+  );
 }

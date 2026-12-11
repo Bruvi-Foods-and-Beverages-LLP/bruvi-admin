@@ -78,7 +78,7 @@ export function RewardsCatalogue() {
   };
 
   return (
-    <div className="flex flex-col gap-4 w-full max-w-[1136px]">
+    <div className="w-full flex flex-col gap-4">
       {/* ============================================================== */}
       {/* 1. FILTER BAR ROW (Figma 474:246781, height 36px, width 1136px)*/}
       {/* ============================================================== */}

@@ -1,13 +1,16 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { RecipeSizeFormulation } from "@/types/recipes";
+import { CardEmpty } from "@/components/ui/card-states";
+import { useScaleLabel } from "@/components/recipes/new/use-recipe-catalog";
 
 interface RecipeIngredientsTableProps {
-  formulation: RecipeSizeFormulation;
+  /** null when the version has no sizes yet; the card keeps its frame and shows an empty body. */
+  formulation: RecipeSizeFormulation | null;
   onEditInDraft?: () => void;
+  editLabel?: string;
 }
 
 /**
@@ -19,8 +22,11 @@ interface RecipeIngredientsTableProps {
 export function RecipeIngredientsTable({
   formulation,
   onEditInDraft,
+  editLabel = "Edit in a new draft",
 }: RecipeIngredientsTableProps) {
-  const calculatedCost = formulation.ingredients.reduce(
+  const scaleLabel = useScaleLabel();
+  const ingredients = formulation?.ingredients ?? [];
+  const calculatedCost = ingredients.reduce(
     (acc, ing) => acc + ing.costPaise / 100,
     0
   );
@@ -31,21 +37,23 @@ export function RecipeIngredientsTable({
       <div className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-border">
         <div className="flex flex-col gap-1">
           <h2 className="text-title text-text font-bold">
-            Ingredients · {formulation.shortLabel}
+            {formulation ? `Ingredients · ${formulation.shortLabel}` : "Ingredients"}
           </h2>
           <p className="text-caption text-text-secondary leading-relaxed">
-            {formulation.subtitle}
+            {formulation ? formulation.subtitle : "No sizes are set for this version yet."}
           </p>
         </div>
 
+        {onEditInDraft && (
         <button
           type="button"
           onClick={onEditInDraft}
           className="text-label text-primary hover:text-navy-900 inline-flex items-center gap-1 shrink-0 font-bold transition-colors cursor-pointer group"
         >
-          <span>Edit in v5 draft</span>
+          <span>{editLabel}</span>
           <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
         </button>
+        )}
       </div>
 
       {/* 2. Table Header Row (Figma Frame 474:230043) */}
@@ -59,7 +67,17 @@ export function RecipeIngredientsTable({
 
       {/* 3. Table Rows (Figma Frames 474:230049..474:230085) */}
       <div className="divide-y divide-border">
-        {formulation.ingredients.map((ing) => {
+        {ingredients.length === 0 && (
+          <CardEmpty
+            compact
+            icon="flask"
+            title={formulation ? "No ingredients for this size" : "No sizes or ingredients yet"}
+            description="Add them in a draft; costs and margin fill in from current supplier prices."
+            actionLabel={onEditInDraft ? editLabel : undefined}
+            onAction={onEditInDraft}
+          />
+        )}
+        {ingredients.map((ing) => {
           const costRupees = (ing.costPaise / 100).toFixed(2);
 
           return (
@@ -73,13 +91,13 @@ export function RecipeIngredientsTable({
                   {ing.name}
                 </span>
                 <span className="text-caption text-text-muted block sm:hidden">
-                  {ing.scalesWith || "Standard"}
+                  {scaleLabel(ing.scalesWith)}
                 </span>
               </div>
 
               {/* Scales With */}
               <div className="w-44 shrink-0 text-body-s text-text-secondary hidden sm:block truncate pr-2">
-                {ing.scalesWith || "Fixed"}
+                {scaleLabel(ing.scalesWith)}
               </div>
 
               {/* Quantity */}
@@ -105,7 +123,7 @@ export function RecipeIngredientsTable({
       <div className="h-11 px-5 bg-background-subtle border-t border-border flex items-center justify-between select-none">
         <span className="text-label text-text font-bold">Cost per serve</span>
         <span className="text-price-xs text-text font-display font-bold">
-          ₹{calculatedCost.toFixed(2)}
+          {ingredients.length ? `₹${calculatedCost.toFixed(2)}` : "—"}
         </span>
       </div>
     </div>

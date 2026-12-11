@@ -1,68 +1,75 @@
 "use client";
 
 import * as React from "react";
-import { RecipesApi } from "@/lib/api/recipes";
+import Link from "next/link";
+import { BruviIcon } from "@/components/icons";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { RecipesApi, recipeApiError } from "@/lib/api/recipes";
+import { useAppStore } from "@/stores/use-app-store";
 
-interface RecipesPageHeaderProps {
-  onNewRecipeClick?: () => void;
-}
-
-/**
- * Recipes Page Header (Figma Frame 474:229633)
- * Exact 62px header using global semantic typography (.text-display-s, .text-body-s, .text-label)
- * and theme tokens (text-text, text-text-secondary, bg-primary, bg-surface, border-border-input).
- */
-export function RecipesPageHeader({ onNewRecipeClick }: RecipesPageHeaderProps) {
+export function RecipesPageHeader() {
+  const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const [isExporting, setIsExporting] = React.useState(false);
+  const [exportError, setExportError] = React.useState<string | null>(null);
 
   const handleExportCosting = async () => {
+    setIsExporting(true);
+    setExportError(null);
+
     try {
-      setIsExporting(true);
       const { url, filename } = await RecipesApi.exportCosting();
       const link = document.createElement("a");
       link.href = url;
-      link.setAttribute("download", filename);
-      document.body.appendChild(link);
+      link.download = filename;
       link.click();
-      document.body.removeChild(link);
-    } catch (err) {
-      console.error("Failed to export costing CSV", err);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setExportError(recipeApiError(error, "Could not export recipe costing."));
     } finally {
       setIsExporting(false);
     }
   };
 
   return (
-    <div className="w-full h-[62px] flex items-end justify-between select-none">
-      {/* 1. Left: Breadcrumb & Display Title (Figma 474:229634) */}
-      <div className="flex flex-col gap-1">
-        <span className="text-body-s text-text-secondary">
-          Menu / Recipes
-        </span>
-        <h1 className="text-display-s text-text">
-          Recipes
-        </h1>
+    <header>
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            aria-label="Toggle navigation sidebar"
+            onClick={toggleSidebar}
+          >
+            <BruviIcon name="menu" size={20} />
+          </Button>
+          <div className="flex flex-col gap-1">
+            <span className="text-body-s text-text-secondary">Menu / Recipes</span>
+            <h1 className="text-display-s text-text">Recipes</h1>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="workspace"
+            size="compact"
+            onClick={handleExportCosting}
+            disabled={isExporting}
+            className="border px-[17px] shadow-2xs"
+          >
+            {isExporting ? "Exporting…" : "Export costing"}
+          </Button>
+
+          {/* Product recipes only; prep recipes are created from the Prep recipes tab. */}
+          <Link href="/recipes/new" className={buttonVariants({ size: "compact", className: "shadow-2xs" })}>
+            New recipe
+          </Link>
+        </div>
       </div>
 
-      {/* 2. Right: Action Buttons (Figma 474:229637) */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleExportCosting}
-          disabled={isExporting}
-          className="h-9 px-[17px] rounded-[12px] border border-border-input bg-surface text-label text-text hover:bg-background-subtle transition-colors flex items-center justify-center cursor-pointer shadow-2xs disabled:opacity-50"
-        >
-          <span>{isExporting ? "Exporting..." : "Export costing"}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onNewRecipeClick}
-          className="h-9 px-4 rounded-[12px] bg-primary hover:bg-primary-pressed text-label text-text-inverse transition-colors flex items-center justify-center cursor-pointer shadow-2xs"
-        >
-          <span>New recipe</span>
-        </button>
-      </div>
-    </div>
+      {exportError && <p role="alert" className="mt-2 text-body-s text-error">{exportError}</p>}
+    </header>
   );
 }

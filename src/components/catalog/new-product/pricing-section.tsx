@@ -99,7 +99,7 @@ export function PricingSection({
               placeholder="0"
               value={form.basePriceRupees}
               invalid={!!errors.basePriceRupees}
-              className="tnum font-bold"
+              className="text-price-s text-text tnum"
               onChange={(e) => setField("basePriceRupees", e.target.value)}
             />
           </FormField>
@@ -113,9 +113,9 @@ export function PricingSection({
           </FormField>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[215px_1fr]">
           <FormField label="Prep station" hint={`Tickets route to ${stationLabel} KDS at every store.`}>
-            <div role="radiogroup" aria-label="Prep station" className="flex h-10 items-center gap-1 rounded-[12px] border border-border-input bg-background-subtle p-1">
+            <div role="radiogroup" aria-label="Prep station" className="flex h-[52px] items-center gap-1 rounded-[12px] bg-background-subtle p-1">
               {STATIONS.map((s) => {
                 const active = form.prepStation === s.value;
                 return (
@@ -126,8 +126,8 @@ export function PricingSection({
                     aria-checked={active}
                     onClick={() => setField("prepStation", s.value)}
                     className={cn(
-                      "h-full flex-1 rounded-[8px] text-label transition-colors cursor-pointer",
-                      active ? "bg-white text-text shadow-raised" : "text-text-muted hover:text-text"
+                      "h-11 flex-1 rounded-[12px] text-label transition-all cursor-pointer",
+                      active ? "bg-surface text-text shadow-raised font-bold" : "text-text-secondary hover:text-text font-bold"
                     )}
                   >
                     {s.label}
@@ -141,11 +141,11 @@ export function PricingSection({
             label="Customisation groups"
             hint="Choose the option sets customers see when adding this item (size, ice, shots…)."
           >
-            <div className="flex min-h-10 flex-wrap items-center gap-2 rounded-[12px] border border-border-input bg-white px-3 py-1.5">
+            <div className="flex min-h-[90px] flex-wrap items-center content-start gap-2 rounded-[12px] border border-border-input bg-surface px-3 py-2.5">
               {isLoadingModifiers ? (
-                <span className="text-body-s text-gray-400">Loading modifiers…</span>
+                <span className="text-body-s text-text-muted">Loading modifiers…</span>
               ) : modifierGroups.length === 0 ? (
-                <span className="text-body-s text-gray-400">No customisation groups created yet</span>
+                <span className="text-body-s text-text-muted">No customisation groups created yet</span>
               ) : (
                 modifierGroups.map((g) => {
                   const on = form.modifierGroupIds.includes(g.id);
@@ -156,8 +156,8 @@ export function PricingSection({
                       aria-pressed={on}
                       onClick={() => toggleGroup(g.id)}
                       className={cn(
-                        "h-7 rounded-full px-3 text-label transition-colors cursor-pointer",
-                        on ? "bg-surface-brand text-text" : "border border-border text-text-muted hover:bg-background-subtle"
+                        "h-8 rounded-full px-3 text-label transition-colors cursor-pointer",
+                        on ? "bg-surface-brand text-text font-bold" : "border border-border bg-surface text-text-secondary hover:bg-background-subtle font-semibold"
                       )}
                     >
                       {chipLabel(g)}

@@ -54,7 +54,7 @@ export default function LabPerformancePage() {
   const decision = performance?.decision;
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1136px] mx-auto pb-16">
+    <div className="w-full flex flex-col gap-6 pb-16">
       {/* 1. Header with Export CSV & Promote Actions */}
       <LabHeader
         backHref="/lab"

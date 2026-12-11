@@ -3,11 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CatalogProduct } from "@/types/catalog";
+import { CatalogProduct, ProductDetail } from "@/types/catalog";
 import { cn } from "@/lib/utils/cn";
+import { useAppDispatch, useAppSelector } from "@/store";
+import { updateProduct } from "@/store/slices/catalog-slice";
+import { ActionStatusModal, useActionStatusModal } from "@/components/feedback";
+import { CheckCircle2 } from "lucide-react";
 
 interface ProductDetailHeaderProps {
-  product: CatalogProduct;
+  product: CatalogProduct | ProductDetail;
   activeTab?: string;
   onTabChange?: (tab: string) => void;
 }
@@ -49,6 +53,9 @@ export function ProductDetailHeader({
   onTabChange,
 }: ProductDetailHeaderProps) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
+  const actionStatus = useActionStatusModal();
+  const isSubmitting = useAppSelector((s) => s.catalog.isSubmitting);
 
   const categoryName = product.categoryName || "Vietnamese";
   const categorySlug = product.categorySlug || "vietnamese";
@@ -58,6 +65,32 @@ export function ProductDetailHeader({
   const isDraft = product.status === "DRAFT";
   const isHidden = (product.hiddenStoresCount && product.hiddenStoresCount > 0) || product.status === "HIDDEN_IN_STORE";
   const isArchived = product.status === "ARCHIVED";
+  const storeCount = "storeIds" in product && Array.isArray(product.storeIds) ? product.storeIds.length : null;
+
+  const handlePublishDraft = async () => {
+    actionStatus.showLoading("Publishing product...", `Publishing ${product.name} to active catalog...`);
+    try {
+      await dispatch(
+        updateProduct({
+          id: product.id,
+          payload: { status: "ACTIVE" },
+        })
+      ).unwrap();
+      actionStatus.showSuccess({
+        title: "Product Published",
+        description: `${product.name} is now live on the allowed stores and channels.`,
+        autoDismissMs: 2200,
+        primaryActionLabel: "Done",
+        onPrimaryAction: actionStatus.closeModal,
+      });
+    } catch (err) {
+      actionStatus.showError(err, {
+        title: "Unable to Publish Product",
+        primaryActionLabel: "Close",
+        onPrimaryAction: actionStatus.closeModal,
+      });
+    }
+  };
 
   return (
     <div className="w-full flex flex-col gap-4 font-sans select-none">
@@ -128,7 +161,11 @@ export function ProductDetailHeader({
             ) : (
               <span className="h-6 px-2 rounded-[12px] inline-flex items-center gap-1.5 font-sans text-[12px] leading-4 font-bold bg-[#E3F4EA] text-[#1F7A4D]">
                 <span className="h-2 w-2 rounded-full bg-[#1F7A4D]" />
-                <span>Active · 12 stores</span>
+                <span>
+                  {storeCount !== null
+                    ? `Active · ${storeCount} store${storeCount === 1 ? "" : "s"}`
+                    : "Active"}
+                </span>
               </span>
             )}
 
@@ -142,8 +179,19 @@ export function ProductDetailHeader({
           </div>
         </div>
 
-        {/* Right: Duplicate & Edit Buttons (Figma 225:90899 - Manrope Bold 14px) */}
+        {/* Right: Duplicate, Edit & Publish (when Draft) Buttons */}
         <div className="flex items-center gap-2 shrink-0">
+          {isDraft && (
+            <button
+              type="button"
+              onClick={handlePublishDraft}
+              disabled={isSubmitting}
+              className="h-9 px-[17.5px] rounded-[12px] bg-[#1C3A66] hover:bg-[#0F2340] text-white font-sans text-[14px] leading-5 font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Publish</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -156,14 +204,42 @@ export function ProductDetailHeader({
           <button
             type="button"
             onClick={() => {
-              router.push(`/catalog/${product.id}/edit`);
+              router.push(
+                isDraft
+                  ? `/catalog/${product.id}/edit/details?returnTo=${encodeURIComponent(`/catalog/${product.id}`)}`
+                  : `/catalog/${product.id}/edit`
+              );
             }}
-            className="h-9 px-4 rounded-[12px] bg-[#1C3A66] hover:bg-[#0F2340] text-white font-sans text-[14px] leading-5 font-bold transition-colors cursor-pointer"
+            className={cn(
+              "h-9 px-4 rounded-[12px] font-sans text-[14px] leading-5 font-bold transition-colors cursor-pointer",
+              isDraft
+                ? "bg-white border-[1.5px] border-[#BCC6D3] text-[#0F2340] hover:bg-[#F5F7FA]"
+                : "bg-[#1C3A66] hover:bg-[#0F2340] text-white"
+            )}
           >
             Edit product
           </button>
         </div>
       </div>
+
+      {isDraft && (
+        <div className="w-full rounded-[12px] border border-[#DCE2EA] bg-[#F5F7FA] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-[13px] leading-5 text-[#3F4B5E]">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#55647A] shrink-0" />
+            <span>
+              <strong className="text-[#0F2340]">Draft product:</strong> Not visible on customer App, QR, Kiosk, or Counter menus until published.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handlePublishDraft}
+            disabled={isSubmitting}
+            className="text-[13px] font-bold text-[#1C3A66] hover:underline shrink-0 cursor-pointer disabled:opacity-50 text-left sm:text-right"
+          >
+            Publish now →
+          </button>
+        </div>
+      )}
 
       {/* 2. Horizontal Tab Bar (Figma 225:90904 - Manrope Bold 14px) */}
       <div className="w-full border-b border-[#DCE2EA] flex items-center gap-6 pt-2">
@@ -186,6 +262,18 @@ export function ProductDetailHeader({
           );
         })}
       </div>
+      <ActionStatusModal
+        isOpen={actionStatus.state.isOpen}
+        status={actionStatus.state.status}
+        title={actionStatus.state.title}
+        description={actionStatus.state.description}
+        primaryActionLabel={actionStatus.state.primaryActionLabel}
+        onPrimaryAction={actionStatus.state.onPrimaryAction}
+        secondaryActionLabel={actionStatus.state.secondaryActionLabel}
+        onSecondaryAction={actionStatus.state.onSecondaryAction}
+        onClose={actionStatus.closeModal}
+        autoDismissMs={actionStatus.state.autoDismissMs}
+      />
     </div>
   );
 }

@@ -72,51 +72,55 @@ export function StoreSetupChecklist({
 
   return (
     <div className="w-full flex flex-col gap-4">
-      {/* 1. Main Checklist Card (Figma: 400x421 rounded-16px) */}
-      <div className="w-full rounded-[16px] border border-[#dce2ea] bg-white p-6 shadow-2xs flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-title text-[#0F2340]">Setup checklist</h2>
-          <span className="text-caption text-[#55647A] font-semibold">
-            {completedCount} of {items.length} ready
-          </span>
+      {/* 1. Main Checklist Card (Figma 474:223170: 400w rounded-[16px], full-bleed row dividers) */}
+      <div className="w-full rounded-[16px] border border-border bg-surface overflow-hidden flex flex-col">
+        {/* Header (Figma 474:223171: padding 20px, gap 12px) */}
+        <div className="p-5 flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-sans text-[18px] leading-[26px] font-extrabold text-text">
+              Setup checklist
+            </h2>
+            <span className="text-caption text-text-secondary tnum shrink-0">
+              {completedCount} of {items.length} ready
+            </span>
+          </div>
+
+          {/* Progress Bar (Figma 474:223175: 8px height, 4px radius, bg-track + bg-success) */}
+          <div className="h-2 w-full bg-track rounded-[4px] overflow-hidden">
+            <div
+              style={{ width: `${progressPct}%` }}
+              className="h-full bg-success transition-all duration-300"
+            />
+          </div>
+
+          {/* Subtitle (Figma 474:223177) */}
+          <p className="text-caption text-text-secondary">
+            You can create the store now and finish these before launch.
+          </p>
         </div>
 
-        {/* Progress Bar */}
-        <div className="h-1.5 w-full bg-[#ebeff4] rounded-full overflow-hidden my-2">
-          <div
-            style={{ width: `${progressPct}%` }}
-            className="h-full bg-[#1C3A66] rounded-full transition-all duration-300"
-          />
-        </div>
-
-        {/* Subtitle */}
-        <p className="text-caption text-[#55647A] mb-4">
-          You can create the store now and finish these before launch.
-        </p>
-
-        {/* List of items */}
-        <div className="divide-y divide-[#dce2ea]">
+        {/* Checklist Rows (Figma 474:223178: full-bleed top border, padding 13px 20px 12px 20px) */}
+        <div className="flex flex-col">
           {items.map((item) => (
             <div
               key={item.id}
-              className="py-3 flex items-center justify-between gap-3 text-sm"
+              className="border-t border-border px-5 pt-[13px] pb-3 flex items-center justify-between gap-3"
             >
-              <div className="flex items-center gap-3">
-                {/* Completed circle vs Unchecked ring */}
+              <div className="flex items-center gap-3 min-w-0">
+                {/* Completed 24px circle vs 24px unchecked ring */}
                 {item.completed ? (
-                  <div className="h-5 w-5 rounded-full bg-[#1F7A4D] text-white flex items-center justify-center shrink-0">
-                    <Check className="h-3 w-3 stroke-[3]" />
+                  <div className="h-6 w-6 rounded-full bg-success text-white flex items-center justify-center shrink-0">
+                    <Check className="h-4 w-4 stroke-[2.5]" />
                   </div>
                 ) : (
-                  <div className="h-5 w-5 rounded-full border-2 border-[#bcc6d3] shrink-0" />
+                  <div className="h-6 w-6 rounded-full border-[1.5px] border-border-input shrink-0" />
                 )}
 
-                <div className="flex flex-col">
-                  <span className="text-label text-[#0F2340] leading-tight font-medium">
+                <div className="flex flex-col min-w-0">
+                  <span className="text-body-s font-bold text-text truncate">
                     {item.title}
                   </span>
-                  <span className="text-caption text-[#55647A] leading-tight">
+                  <span className="text-caption text-text-secondary">
                     {item.description}
                   </span>
                 </div>
@@ -126,7 +130,7 @@ export function StoreSetupChecklist({
                 <button
                   type="button"
                   onClick={item.onAction}
-                  className="text-label text-[#1C3A66] hover:underline font-bold shrink-0 cursor-pointer text-xs"
+                  className="text-label text-text-brand hover:underline shrink-0 cursor-pointer"
                 >
                   {item.actionText}
                 </button>
@@ -136,10 +140,10 @@ export function StoreSetupChecklist({
         </div>
       </div>
 
-      {/* 2. City Logistics Callout (Figma: 400x92 rounded-16px bg-[#e8f5fd]) */}
-      <div className="w-full rounded-[16px] bg-[#e8f5fd] border border-[#cde9f9] p-4 flex items-start gap-3 shadow-2xs">
-        <Info className="h-5 w-5 text-[#2F5690] shrink-0 mt-0.5" />
-        <p className="text-body-s text-[#1C3A66] leading-relaxed">
+      {/* 2. City Logistics Callout (rounded-[16px] bg-surface-brand) */}
+      <div className="w-full rounded-[16px] bg-surface-brand border border-sky-300 p-4 flex items-start gap-3">
+        <Info className="h-5 w-5 text-focus shrink-0 mt-0.5" />
+        <p className="text-body-s text-primary leading-relaxed">
           {city
             ? `${city} is a designated regional zone. Stock will ship from the nearest fulfillment hub until a local distribution route is established.`
             : "Select or add a city to automatically assign the supply route and replenishment fulfillment hub."}

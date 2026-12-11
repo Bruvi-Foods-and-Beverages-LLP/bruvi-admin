@@ -107,42 +107,44 @@ export function CustomerLoyaltyTab({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start w-full">
       {/* Left: hero + ledger */}
       <div className="lg:col-span-8 flex flex-col gap-4 min-w-0">
-        <div className="rounded-[16px] bg-[#1c3a66] p-8 flex flex-col md:flex-row gap-8 text-white">
-          <div className="flex flex-col gap-1 shrink-0 md:w-[170px]">
-            <span className="font-serif text-[11px] leading-[14px] uppercase tracking-[1.54px] text-[#a9d8f3]">
+        <div className="rounded-[16px] bg-[#0F2340] px-5 py-4 min-h-[154px] flex flex-col md:flex-row md:items-center gap-6 md:gap-8 text-white">
+          <div className="flex flex-col gap-1 shrink-0 md:w-[156px]">
+            <span className="text-overline text-[#a9d8f3]">
               Points balance
             </span>
             <span className={cn(money, "text-[40px] leading-[44px] text-white")}>
               {pointsBalance.toLocaleString("en-IN")}
             </span>
-            <span className="font-sans text-[12px] leading-4 text-[#cde9f9]">
+            <span className="text-caption text-[#cde9f9]">
               ≈ ₹{pointsValueInr.toLocaleString("en-IN")} value · 1 pt ≈ ₹0.10
             </span>
           </div>
 
-          <div className="flex-1 min-w-0 flex flex-col gap-1">
+          <div className="flex-1 min-w-0 flex flex-col gap-3">
             <h3 className="font-sans font-extrabold text-[18px] leading-[26px] text-white">
               {currentTier} → {nextTier}
             </h3>
-            <div className="flex items-center justify-between font-sans text-[14px] leading-5 text-[#cde9f9]">
-              <span>{progressSubtitle}</span>
-              <span className="font-bold text-white tnum">{progressPercent}%</span>
-            </div>
-            <div className="w-full h-2 rounded-full bg-white/15 overflow-hidden my-1">
-              <div className="h-full rounded-full bg-[#a9d8f3] transition-all duration-500" style={{ width: `${progressPercent}%` }} />
-            </div>
-            <div className="flex items-center justify-between font-sans text-[12px] leading-4 text-[#cde9f9]">
-              <span>{currentTier} {currentTierFloor.toLocaleString("en-IN")}</span>
-              <span>{nextTier} {targetPoints.toLocaleString("en-IN")}</span>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-body-s text-[#cde9f9]">
+                <span>{progressSubtitle}</span>
+                <span className="text-label text-white tnum">{progressPercent}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-white/15 overflow-hidden">
+                <div className="h-full rounded-full bg-[#a9d8f3] transition-all duration-500" style={{ width: `${progressPercent}%` }} />
+              </div>
+              <div className="flex items-center justify-between text-caption text-[#cde9f9]">
+                <span>{currentTier} {currentTierFloor.toLocaleString("en-IN")}</span>
+                <span>{nextTier} {targetPoints.toLocaleString("en-IN")}</span>
+              </div>
             </div>
             {(earnMultiplierText || expiringPtsText) && (
-              <div className="flex flex-wrap gap-2 pt-2">
+              <div className="flex flex-wrap gap-2">
                 {earnMultiplierText && (
-                  <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-white/10 text-[#cde9f9] font-sans font-bold text-[12px] leading-4">
+                  <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-white/10 text-[#cde9f9] text-caption-bold">
                     {earnMultiplierText}
                   </span>
                 )}
-                {expiringPtsText && <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-[#c0352b]/30 text-[#f4978e] font-sans font-bold text-[12px] leading-4">
+                {expiringPtsText && <span className="inline-flex items-center h-6 px-2.5 rounded-full bg-[#c0352b]/30 text-[#f4978e] text-caption-bold">
                   {expiringPtsText}
                 </span>}
               </div>
@@ -207,31 +209,31 @@ export function CustomerLoyaltyTab({
 
       {/* Right: rewards + adjustment */}
       <div className="lg:col-span-4 flex flex-col gap-4 min-w-0">
-        <div className={cn(card, "p-5 flex flex-col gap-4")}>
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-sans font-extrabold text-[18px] leading-[26px] text-[#0f2340]">Rewards available</h3>
+        <div className={cn(card, "overflow-hidden flex flex-col")}>
+          <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2">
+            <h3 className="font-sans font-extrabold text-[18px] leading-[26px] text-text">Rewards available</h3>
             {availableRewards.length > 0 && (
-              <span className="font-sans text-[12px] leading-4 text-[#3f4b5e]">
+              <span className="text-caption text-text-secondary">
                 {unlockedCount} of {availableRewards.length} unlocked
               </span>
             )}
           </div>
 
           {availableRewards.length === 0 ? (
-            <p className="font-sans text-[14px] leading-5 text-[#55647a]">No rewards in the catalogue yet.</p>
+            <p className="px-5 pb-4 text-body-s text-text-muted">No rewards in the catalogue yet.</p>
           ) : (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col pb-2">
               {availableRewards.map((reward) => (
-                <div key={reward.id} className={cn("flex items-center gap-3", !reward.unlocked && "opacity-60")}>
-                  <div className="relative h-10 w-10 shrink-0 rounded-[8px] bg-[#e8f5fd] overflow-hidden flex items-center justify-center text-[#1c3a66]">
+                <div key={reward.id} className={cn("px-5 py-2 flex items-center gap-3 min-h-[56px]", !reward.unlocked && "opacity-60")}>
+                  <div className="relative h-10 w-10 shrink-0 rounded-[8px] bg-surface-brand overflow-hidden flex items-center justify-center text-primary border border-border/50">
                     {reward.imageUrl ? (
                       <ProductImage src={reward.imageUrl} alt={reward.title} sizes="40px" iconSize={18} />
                     ) : (
                       <Gift className="h-4 w-4" />
                     )}
                   </div>
-                  <span className="flex-1 font-sans font-bold text-[14px] leading-5 text-[#0f2340] truncate">{reward.title}</span>
-                  <span className="font-sans text-[14px] leading-5 text-[#0f2340] tnum">
+                  <span className="flex-1 text-label text-text truncate">{reward.title}</span>
+                  <span className="text-body-s text-text tnum shrink-0">
                     {reward.pointsCost.toLocaleString("en-IN")} pts
                   </span>
                 </div>
