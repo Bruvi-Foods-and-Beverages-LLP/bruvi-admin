@@ -10,12 +10,16 @@ interface CampaignScheduledViewProps {
 }
 
 export function CampaignScheduledView({ campaign }: CampaignScheduledViewProps) {
-  const isSent = campaign.status === "SENT" || campaign.status === "SENDING";
+  // An active always-on campaign is SCHEDULED for its next check; startedAt says it has run
+  const isSending = campaign.status === "SENDING";
+  const failed = campaign.status === "FAILED";
+  const isSent = campaign.status === "SENT" || (campaign.isAlwaysOn && campaign.status === "SCHEDULED" && !!campaign.startedAt);
+  const launched = isSent || isSending || failed;
 
   const timelineSteps = [
     {
       done: true,
-      title: isSent ? "Approved and launched" : "Approved and scheduled",
+      title: launched ? "Approved and launched" : "Approved and scheduled",
       sub: `${campaign.code} · saved to database`,
     },
     {
@@ -27,8 +31,12 @@ export function CampaignScheduledView({ campaign }: CampaignScheduledViewProps) 
       done: isSent,
       title: `Dispatch · ${campaign.channels.join(" + ")}`,
       sub: isSent
-        ? `${campaign.metrics.sent.toLocaleString("en-IN")} notifications delivered`
-        : "Queued for scheduled start time",
+        ? `${campaign.metrics.sent.toLocaleString("en-IN")} customers reached`
+        : isSending
+          ? `Sending now · ${campaign.metrics.sent.toLocaleString("en-IN")} reached so far`
+          : failed
+            ? "Did not go out"
+            : "Queued for scheduled start time",
     },
     {
       done: false,
@@ -87,10 +95,12 @@ export function CampaignScheduledView({ campaign }: CampaignScheduledViewProps) 
               </div>
               <div className="space-y-1">
                 <h2 className="font-sans text-[24px] leading-[30px] font-extrabold text-[#0f2340]">
-                  {isSent ? "Campaign launched" : "Campaign scheduled"}
+                  {failed ? "Campaign could not be sent" : isSending ? "Campaign is being sent" : isSent ? "Campaign launched" : "Campaign scheduled"}
                 </h2>
                 <p className="text-[14px] text-[#3f4b5e]">
-                  {campaign.code} is saved and visible on the Marketing calendar.
+                  {failed
+                    ? campaign.failureReason
+                    : `${campaign.code} is saved and visible on the Marketing calendar.`}
                 </p>
               </div>
             </div>

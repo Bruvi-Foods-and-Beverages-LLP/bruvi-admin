@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useAuthStore } from "@/stores/use-auth-store";
+import { AdminAuthClient } from "@/features/auth/api/auth-client";
 import { PhinIcon } from "@/components/icons";
 
 export interface AuthGuardProps {
@@ -25,6 +26,8 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   React.useEffect(() => {
     if (mounted && !isLoading && !isAuthenticated) {
+      // Clear any stale/invalid session cookie so edge proxy (/login -> /) doesn't bounce us back in a loop.
+      AdminAuthClient.clearLocalSession();
       const redirectUrl = pathname !== "/" ? `/login?redirect=${encodeURIComponent(pathname)}` : "/login";
       router.replace(redirectUrl);
     }

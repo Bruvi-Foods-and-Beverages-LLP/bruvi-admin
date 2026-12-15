@@ -1,12 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setActiveTab, setIsCreateCampaignOpen } from "@/store/slices/marketing-slice";
 import { MarketingTab } from "@/types/marketing";
 import { Plus, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { MarketingApi } from "@/lib/api/marketing";
+import { RbacGuard } from "@/components/auth/rbac-guard";
+import { COUPON_EDIT_ROLES } from "@/lib/api/coupons";
+import { downloadCampaignReport, loadAllCampaigns } from "./campaign-report";
 
 /**
  * Marketing Page Header (Figma 474:241312, 1136x115px)
@@ -15,6 +17,21 @@ import { MarketingApi } from "@/lib/api/marketing";
 export function MarketingHeader() {
   const dispatch = useAppDispatch();
   const router = useRouter();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
+
+  const handleExport = async () => {
+    setExporting(true);
+    setExportError(false);
+    try {
+      downloadCampaignReport(await loadAllCampaigns());
+    } catch {
+      setExportError(true);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const { activeTab, selectedMonth } = useAppSelector((state) => state.marketing);
 
   const tabs: { key: MarketingTab; label: string }[] = [
@@ -74,48 +91,39 @@ export function MarketingHeader() {
 
         {/* Right: Actions */}
         <div className="flex items-center gap-2">
+          {exportError && (
+            <span role="alert" className="text-[12px] font-bold text-[#c0352b] font-manrope">
+              Export failed. Try again.
+            </span>
+          )}
           {/* Export Report */}
           {activeTab !== "coupons" && (
           <button
             type="button"
-            onClick={async () => {
-              const rows = await MarketingApi.getTableCampaigns({ page: 1, limit: 50 }).catch(() => []);
-              const header = "Code,Campaign,Type,Audience,Status,Schedule,Sent,Conversions,Revenue\n";
-              const body = rows
-                .map((r) =>
-                  [r.code, r.name, r.type, r.audience, r.status, r.schedule, r.sent, r.conv, r.revenue]
-                    .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
-                    .join(","),
-                )
-                .join("\n");
-              const blob = new Blob([header + body], { type: "text/csv" });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = `marketing-report-${new Date().toISOString().slice(0, 10)}.csv`;
-              a.click();
-              URL.revokeObjectURL(url);
-            }}
+            onClick={() => void handleExport()}
+            disabled={exporting}
             className="h-9 px-[17.5px] rounded-[12px] border border-[#bcc6d3] bg-white text-[14px] font-bold text-[#0f2340] hover:bg-gray-50 flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
           >
             <Download className="w-4 h-4 text-[#55647a]" />
-            <span>Export</span>
+            <span>{exporting ? "Exporting…" : "Export"}</span>
           </button>
           )}
 
           {/* New Campaign */}
-          <button
-            type="button"
-            onClick={() =>
-              activeTab === "coupons"
-                ? router.push("/marketing/coupons/new")
-                : router.push("/marketing/new")
-            }
-            className="h-9 px-4 rounded-[12px] bg-[#1c3a66] hover:bg-[#0f2340] text-white text-[14px] font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-white stroke-[2.5]" />
-            <span>{activeTab === "coupons" ? "New coupon" : "New campaign"}</span>
-          </button>
+          <RbacGuard roles={activeTab === "coupons" ? COUPON_EDIT_ROLES : undefined}>
+            <button
+              type="button"
+              onClick={() =>
+                activeTab === "coupons"
+                  ? router.push("/marketing/coupons/new")
+                  : router.push("/marketing/new")
+              }
+              className="h-9 px-4 rounded-[12px] bg-[#1c3a66] hover:bg-[#0f2340] text-white text-[14px] font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-white stroke-[2.5]" />
+              <span>{activeTab === "coupons" ? "New coupon" : "New campaign"}</span>
+            </button>
+          </RbacGuard>
         </div>
       </div>
 

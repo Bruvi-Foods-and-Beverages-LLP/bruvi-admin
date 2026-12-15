@@ -3,6 +3,8 @@
 import React from "react";
 import Link from "next/link";
 import { ChevronDown, ExternalLink } from "lucide-react";
+import { RbacGuard } from "@/components/auth/rbac-guard";
+import { COUPON_EDIT_ROLES } from "@/lib/api/coupons";
 import { cn } from "@/lib/utils/cn";
 import type { MarketingOptionsResponse } from "@/lib/api/marketing";
 import type { NewCampaignDraft, OfferMode } from "./types";
@@ -25,8 +27,6 @@ export function StepOffer({ draft, onChange, options }: StepOfferProps) {
   const offerTypes: { id: OfferMode; title: string; subtitle: string }[] = [
     { id: "none", title: "No offer", subtitle: "Message only" },
     { id: "coupon", title: "Coupon code", subtitle: "Discount on the order" },
-    { id: "bonus", title: "Bonus value", subtitle: "Extra balance on a gift card" },
-    { id: "points", title: "Points boost", subtitle: "2× or 3× BRUVI points" },
   ];
 
   return (
@@ -40,11 +40,11 @@ export function StepOffer({ draft, onChange, options }: StepOfferProps) {
               Offer
             </h2>
             <p className="text-[12px] leading-[16px] font-medium text-[#3f4b5e]">
-              Optional. Attach an active coupon or promotional incentive to track redemptions.
+              Optional. Customers see the code in their app inbox and can copy it.
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             {offerTypes.map((o) => {
               const selected = draft.offerMode === o.id;
               return (
@@ -83,14 +83,16 @@ export function StepOffer({ draft, onChange, options }: StepOfferProps) {
               <h2 className="font-sans text-[18px] leading-[26px] font-extrabold text-[#0f2340]">
                 Offer rules
               </h2>
-              <Link
-                href="/marketing/coupons/new"
-                target="_blank"
-                className="text-[13px] font-bold text-[#1c3a66] hover:underline inline-flex items-center gap-1"
-              >
-                Create coupon
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
+              <RbacGuard roles={COUPON_EDIT_ROLES}>
+                <Link
+                  href="/marketing/coupons/new"
+                  target="_blank"
+                  className="text-[13px] font-bold text-[#1c3a66] hover:underline inline-flex items-center gap-1"
+                >
+                  Create coupon
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </RbacGuard>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -114,7 +116,7 @@ export function StepOffer({ draft, onChange, options }: StepOfferProps) {
               </div>
 
               <div className="flex flex-col gap-1">
-                <label className="text-label text-[#0f2340]">Budget cap (₹)</label>
+                <label className="text-label text-[#0f2340]">Planned budget (₹)</label>
                 <input
                   type="number"
                   min={0}
@@ -123,6 +125,9 @@ export function StepOffer({ draft, onChange, options }: StepOfferProps) {
                   placeholder="e.g. 50000"
                   className={inputCls}
                 />
+                <span className="text-[12px] leading-[16px] font-medium text-[#3f4b5e]">
+                  For your planning only. To stop a coupon at an amount, set the budget on the coupon.
+                </span>
               </div>
             </div>
           </div>
@@ -142,7 +147,7 @@ export function StepOffer({ draft, onChange, options }: StepOfferProps) {
           </div>
           <div className="divide-y divide-[#f0f2f5] text-[14px]">
             <div className="py-2 flex justify-between">
-              <span className="text-[#3f4b5e]">Budget cap</span>
+              <span className="text-[#3f4b5e]">Planned budget</span>
               <span className="font-bold text-[#0f2340] tnum">
                 {draft.budget ? `₹${Number(draft.budget).toLocaleString("en-IN")}` : "None"}
               </span>
@@ -168,8 +173,8 @@ export function StepOffer({ draft, onChange, options }: StepOfferProps) {
             </p>
             <p className="text-[12px] font-medium text-[#3f4b5e] mt-0.5">
               {draft.budget
-                ? `Capped at ₹${Number(draft.budget).toLocaleString("en-IN")}`
-                : "No spend cap set"}
+                ? `Planned budget ₹${Number(draft.budget).toLocaleString("en-IN")}`
+                : "No planned budget"}
             </p>
           </div>
         </div>

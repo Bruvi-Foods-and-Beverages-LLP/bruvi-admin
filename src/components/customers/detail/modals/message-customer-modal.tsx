@@ -2,8 +2,7 @@
 
 import * as React from "react";
 import { CustomerEntity } from "@/types/customers";
-import { useAppDispatch } from "@/store";
-import { sendCustomerMessageAction } from "@/store/slices/customers-slice";
+import { CustomersApi } from "@/lib/api/customers";
 import { X, Send } from "lucide-react";
 
 interface MessageCustomerModalProps {
@@ -17,11 +16,10 @@ export function MessageCustomerModal({
   onClose,
   customer,
 }: MessageCustomerModalProps) {
-  const dispatch = useAppDispatch();
-  const [channel, setChannel] = React.useState<"push" | "whatsapp" | "sms">("push");
   const [message, setMessage] = React.useState("");
   const [isSending, setIsSending] = React.useState(false);
-  const [success, setSuccess] = React.useState(false);
+  const [sent, setSent] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -29,22 +27,18 @@ export function MessageCustomerModal({
     e.preventDefault();
     if (!message.trim()) return;
     setIsSending(true);
+    setError(null);
+    setSent(null);
     try {
-      await dispatch(
-        sendCustomerMessageAction({
-          id: customer.id,
-          channel,
-          message: message.trim(),
-        })
-      ).unwrap();
-      setSuccess(true);
-      setTimeout(() => {
-        setSuccess(false);
-        setMessage("");
-        onClose();
-      }, 1500);
-    } catch {
-      // Handled
+      const { devices } = await CustomersApi.sendMessage(customer.id, { channel: "push", message: message.trim() });
+      setMessage("");
+      setSent(
+        devices > 0
+          ? "Message sent to the customer's phone and app inbox."
+          : "No phone can show it right now. The customer will see it the next time they open the app.",
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The message could not be sent.");
     } finally {
       setIsSending(false);
     }
@@ -74,28 +68,9 @@ export function MessageCustomerModal({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-4">
-          {/* Channel Selector */}
-          <div className="flex flex-col gap-1.5">
-            <label className="font-sans font-bold text-[12px] text-[#3f4b5e] uppercase tracking-[0.48px]">
-              Delivery Channel
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(["push", "whatsapp", "sms"] as const).map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  onClick={() => setChannel(ch)}
-                  className={`h-9 rounded-[10px] font-sans font-bold text-[13px] capitalize border transition-all ${
-                    channel === ch
-                      ? "bg-[#1c3a66] border-[#1c3a66] text-white"
-                      : "border-[#dce2ea] bg-white text-[#3f4b5e] hover:border-[#bcc6d3]"
-                  }`}
-                >
-                  {ch === "push" ? "Push" : ch === "whatsapp" ? "WhatsApp" : "SMS"}
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="font-sans text-[13px] text-[#3f4b5e]">
+            Sent as an app notification and kept in the customer&apos;s app inbox.
+          </p>
 
           {/* Quick Templates */}
           <div className="flex flex-col gap-1.5">
@@ -107,7 +82,7 @@ export function MessageCustomerModal({
                 type="button"
                 onClick={() =>
                   setMessage(
-                    `Hi ${customer.name}, your favourite Salted Cream Cold Brew is waiting for you with double points today at Indiranagar!`
+                    `Hi ${customer.name}, we have missed you. Your favourite brew is ready when you are.`
                   )
                 }
                 className="text-[12px] px-2.5 py-1 rounded-full bg-[#f5f7fa] border border-[#dce2ea] text-[#3f4b5e] hover:border-[#1c3a66] transition-colors text-left"
@@ -135,6 +110,7 @@ export function MessageCustomerModal({
             </label>
             <textarea
               rows={4}
+              maxLength={500}
               placeholder="Type your customer notification or announcement..."
               value={message}
               onChange={(e) => setMessage(e.target.value)}
@@ -142,9 +118,14 @@ export function MessageCustomerModal({
             />
           </div>
 
-          {success && (
-            <div className="p-3 rounded-[10px] bg-[#e3f4ea] text-[#1f7a4d] font-sans font-bold text-[13px] text-center">
-              Message dispatched successfully via {channel}!
+          {sent && (
+            <div role="status" className="p-3 rounded-[10px] bg-[#e3f4ea] text-[#1f7a4d] font-sans font-bold text-[13px] text-center">
+              {sent}
+            </div>
+          )}
+          {error && (
+            <div role="alert" className="p-3 rounded-[10px] bg-[#fce8e6] text-[#c0352b] font-sans font-bold text-[13px] text-center">
+              {error}
             </div>
           )}
 
@@ -155,7 +136,7 @@ export function MessageCustomerModal({
               onClick={onClose}
               className="h-9 px-4 rounded-[12px] border border-[#bcc6d3] font-sans font-bold text-[14px] text-[#3f4b5e] hover:bg-gray-50 transition-colors"
             >
-              Cancel
+              {sent ? "Close" : "Cancel"}
             </button>
             <button
               type="submit"

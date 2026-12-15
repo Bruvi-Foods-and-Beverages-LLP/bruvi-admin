@@ -7,13 +7,15 @@ interface Props {
   title: string;
   description: string;
   confirmLabel: string;
+  /** Shown on the confirm button while the action runs. */
+  busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
   busy: boolean;
   error?: string | null;
 }
 
-export function ConfirmationDialog({ title, description, confirmLabel, onConfirm, onCancel, busy, error }: Props) {
+export function ConfirmationDialog({ title, description, confirmLabel, busyLabel = "Removing…", onConfirm, onCancel, busy, error }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -39,7 +41,7 @@ export function ConfirmationDialog({ title, description, confirmLabel, onConfirm
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <Button ref={cancel} variant="workspace" size="compact" disabled={busy} onClick={onCancel}>Cancel</Button>
         <Button variant="destructive" size="compact" disabled={busy} onClick={onConfirm}>
-          {busy ? "Removing…" : confirmLabel}
+          {busy ? busyLabel : confirmLabel}
         </Button>
       </div>
     </dialog>

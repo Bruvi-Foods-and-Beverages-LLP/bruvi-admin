@@ -1,49 +1,57 @@
 "use client";
 
 import React, { useState } from "react";
-import { Send, Smartphone, Sparkles } from "lucide-react";
+import { Send, Smartphone } from "lucide-react";
+import { istToday } from "@/lib/utils/ist-today";
+import { MarketingApi } from "@/lib/api/marketing";
 
 interface CampaignLivePreviewProps {
   title: string;
   body: string;
-  imageFileName?: string;
-  sampleCustomerName?: string;
+  link?: string;
+  imageUrl?: string;
 }
+
+const SAMPLE: Record<string, string> = {
+  "{first_name}": "Asha",
+  "{home_store}": "Indiranagar",
+  "{favourite_drink}": "Pandan Cold Brew",
+  "{points_balance}": "480",
+};
+
+const withSample = (text: string) =>
+  Object.entries(SAMPLE).reduce((out, [token, value]) => out.replaceAll(token, value), text);
 
 /**
  * Campaign Live Preview (Figma 474:242277, 400x575px)
- * Realistic smartphone hardware mock (320x439px) with clock face on lockscreen,
- * dynamic token substitution ("{first_name}" -> "Saisubbireddy"),
- * and interactive switch between iOS and Android preview modes.
+ * Lock screen mock with the message as typed, tokens filled for a sample customer, iOS and
+ * Android styles, and a real test send to the signed-in admin's phone.
  */
-export function CampaignLivePreview({
-  title,
-  body,
-  imageFileName = "diwali-giftcard-1x1.png",
-  sampleCustomerName = "Saisubbireddy",
-}: CampaignLivePreviewProps) {
+export function CampaignLivePreview({ title, body, link = "", imageUrl = "" }: CampaignLivePreviewProps) {
   const [deviceMode, setDeviceMode] = useState<"ios" | "android">("ios");
-  const [isTestSent, setIsTestSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Substitute {first_name} and other tokens for realistic preview
-  const resolvedTitle = (title || "{first_name}, gift a BRUVI this Diwali")
-    .replace(/{first_name}/g, sampleCustomerName)
-    .replace(/{home_store}/g, "Indiranagar HQ")
-    .replace(/{favourite_drink}/g, "Pandan Cold Brew")
-    .replace(/{points_balance}/g, "480");
+  const resolvedTitle = withSample(title) || "Title";
+  const resolvedBody = withSample(body) || "Message";
+  const ready = !!title.trim() && !!body.trim();
 
-  const resolvedBody = (
-    body ||
-    "Send a BRUVI gift card from ₹500 and let them pick the brew. Bonus ₹100 on cards of ₹1,000+."
-  )
-    .replace(/{first_name}/g, sampleCustomerName)
-    .replace(/{home_store}/g, "Indiranagar HQ")
-    .replace(/{favourite_drink}/g, "Pandan Cold Brew")
-    .replace(/{points_balance}/g, "480");
-
-  const handleSendTest = () => {
-    setIsTestSent(true);
-    setTimeout(() => setIsTestSent(false), 3000);
+  const handleSendTest = async () => {
+    setSending(true);
+    setResult(null);
+    try {
+      const { devices } = await MarketingApi.sendTest({
+        title: title.trim(),
+        body: body.trim(),
+        link: link.trim() || null,
+        imageUrl: imageUrl.trim() || null,
+      });
+      setResult({ ok: true, text: `Test sent to ${devices} ${devices === 1 ? "phone" : "phones"} signed in to your account.` });
+    } catch (err) {
+      setResult({ ok: false, text: err instanceof Error ? err.message : "The test could not be sent." });
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -54,7 +62,7 @@ export function CampaignLivePreview({
           Live preview
         </h3>
         <span className="text-[12px] leading-[16px] font-medium text-[#55647a] font-manrope">
-          As {sampleCustomerName} · {deviceMode === "ios" ? "iOS" : "Android"}
+          Sample customer Asha · {deviceMode === "ios" ? "iOS" : "Android"}
         </span>
       </div>
 
@@ -82,7 +90,7 @@ export function CampaignLivePreview({
         {/* Lockscreen Clock & Date Section (Figma 474:242282, 474:242283) */}
         <div className="relative flex flex-col items-center justify-center text-center mt-2 z-10">
           <span className="text-[14px] leading-[20px] font-bold text-white/80 font-manrope tracking-tight">
-            Friday, 2 October
+            {istToday().long}
           </span>
           <span className="text-[40px] leading-[44px] font-black font-archivo text-white tracking-[-1.5px] mt-0.5">
             9:41
@@ -116,13 +124,6 @@ export function CampaignLivePreview({
                   {resolvedBody}
                 </p>
               </div>
-
-              {/* Rich Image Thumbnail */}
-              <div className="w-10 h-10 rounded-[8px] bg-[#e8f5fd] border border-[#dce2ea] overflow-hidden shrink-0 flex items-center justify-center">
-                <div className="w-full h-full bg-gradient-to-br from-[#cde9f9] to-[#6f8db5] flex items-center justify-center text-[#0f2340] text-[10px] font-bold">
-                  🎁
-                </div>
-              </div>
             </div>
           ) : (
             /* Android Material Style Card */
@@ -147,9 +148,10 @@ export function CampaignLivePreview({
                     {resolvedBody}
                   </p>
                 </div>
-                <div className="w-9 h-9 rounded-[6px] bg-gradient-to-br from-[#a9d8f3] to-[#1c3a66] flex items-center justify-center text-xs shrink-0">
-                  🎁
-                </div>
+                {imageUrl.startsWith("https://") && (
+                  // eslint-disable-next-line @next/next/no-img-element -- any host an admin types
+                  <img src={imageUrl} alt="" className="w-9 h-9 rounded-[6px] object-cover shrink-0" />
+                )}
               </div>
             </div>
           )}
@@ -165,11 +167,12 @@ export function CampaignLivePreview({
       <div className="w-full flex items-center gap-2">
         <button
           type="button"
-          onClick={handleSendTest}
-          className="flex-1 h-9 px-3 rounded-[12px] border border-[#bcc6d3] bg-white hover:bg-gray-50 text-[14px] leading-[20px] font-bold text-[#0f2340] flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer font-manrope"
+          onClick={() => void handleSendTest()}
+          disabled={!ready || sending}
+          className="disabled:opacity-50 disabled:cursor-not-allowed flex-1 h-9 px-3 rounded-[12px] border border-[#bcc6d3] bg-white hover:bg-gray-50 text-[14px] leading-[20px] font-bold text-[#0f2340] flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer font-manrope"
         >
           <Send className="w-3.5 h-3.5 text-[#55647a]" />
-          <span>{isTestSent ? "Sent to phone!" : "Send test to my device"}</span>
+          <span>{sending ? "Sending…" : "Send test to my phone"}</span>
         </button>
 
         <button
@@ -181,6 +184,11 @@ export function CampaignLivePreview({
           <span>{deviceMode === "ios" ? "View Android" : "View iOS"}</span>
         </button>
       </div>
+      {result && (
+        <p role="status" className={`text-[12px] leading-[16px] font-bold font-manrope ${result.ok ? "text-[#1f7a4d]" : "text-[#c0352b]"}`}>
+          {result.text}
+        </p>
+      )}
     </div>
   );
 }

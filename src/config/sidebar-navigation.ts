@@ -145,6 +145,13 @@ export const SIDEBAR_NAV_SECTIONS: SidebarNavSection[] = [
         category: "Growth",
       },
       {
+        title: "CMS",
+        href: "/cms",
+        iconName: "layout",
+        description: "Visual home screen builder, banners, categories, Bruvi Lab spotlight, and 1:1 mobile preview.",
+        category: "Growth",
+      },
+      {
         title: "BRUVI LAB",
         href: "/lab",
         iconName: "flask",

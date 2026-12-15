@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { istToday } from "@/lib/utils/ist-today";
 import { useAppStore } from "@/stores/use-app-store";
 import { StoreSwitcher } from "./store-switcher";
 import { Search, Bell, Calendar, ChevronDown, Menu } from "lucide-react";
@@ -58,7 +59,7 @@ export function Topbar() {
           className="hidden md:flex h-9 items-center gap-2 rounded-[12px] border border-[#dce2ea] bg-white px-3 text-[13px] font-bold text-[#0F2340] shadow-2xs hover:bg-[#f5f7fa] transition-colors cursor-pointer"
         >
           <Calendar className="h-4 w-4 text-[#0F2340] shrink-0" />
-          <span>Today · Fri 2 Oct</span>
+          <span>Today · {istToday().short}</span>
           <ChevronDown className="h-3.5 w-3.5 text-[#7F8CA0] shrink-0" />
         </button>
 

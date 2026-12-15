@@ -5,7 +5,7 @@ import { Plus, RefreshCw, Users, Megaphone } from "lucide-react";
 import { SegmentsApi, type SegmentSummary } from "@/lib/api/segments";
 import { SegmentBuilderModal } from "@/components/customers/segments/segment-builder-modal";
 import { useAppDispatch } from "@/store";
-import { setIsCreateCampaignOpen } from "@/store/slices/marketing-slice";
+import { targetSegment } from "@/store/slices/marketing-slice";
 
 export function AudiencesView() {
   const dispatch = useAppDispatch();
@@ -102,7 +102,7 @@ export function AudiencesView() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => dispatch(setIsCreateCampaignOpen(true))}
+                  onClick={() => dispatch(targetSegment({ id: seg.id, name: seg.name }))}
                   className="h-7 px-2.5 rounded-[10px] border border-[#DCE2EA] bg-white hover:bg-[#F5F7FA] text-[12px] font-bold text-[#1C3A66] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Megaphone className="w-3.5 h-3.5" />

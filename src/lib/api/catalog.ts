@@ -226,7 +226,12 @@ export const CatalogApi = {
    */
   async updateCategory(
     id: string,
-    payload: { description?: string | null; metadata?: Record<string, unknown> }
+    payload: {
+      description?: string | null;
+      displayOrder?: number;
+      isActive?: boolean;
+      metadata?: Record<string, unknown>;
+    }
   ): Promise<CategoryItem> {
     return apiClient.patch<CategoryItem>(`/admin/catalog/categories/${id}`, payload);
   },

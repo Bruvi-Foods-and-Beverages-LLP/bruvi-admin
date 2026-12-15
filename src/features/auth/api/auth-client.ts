@@ -488,11 +488,19 @@ export class AdminAuthClient {
       }
     }
 
-    if (typeof window !== "undefined") {
+    this.clearLocalSession();
+  }
+
+  /** Clear local tokens, cached user, and the edge-proxy session cookie without calling the backend. */
+  static clearLocalSession(): void {
+    if (typeof window === "undefined") return;
+    try {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(REFRESH_KEY);
       localStorage.removeItem(USER_KEY);
-      document.cookie = "bruvi_admin_token=; path=/; max-age=0";
+    } catch {
+      // ignore storage errors
     }
+    document.cookie = "bruvi_admin_token=; path=/; max-age=0; SameSite=Lax";
   }
 }

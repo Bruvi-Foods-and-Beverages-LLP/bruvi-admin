@@ -202,7 +202,7 @@ export function StepGoal({ draft, onChange, options, reachableDevices }: StepGoa
               Channels
             </h2>
             <p className="text-[12px] leading-[16px] font-medium text-[#3f4b5e]">
-              Pick every channel now; you write one message per channel in step 3.
+              You write one message in step 3. It goes out on every channel you pick.
             </p>
           </div>
 
@@ -216,8 +216,8 @@ export function StepGoal({ draft, onChange, options, reachableDevices }: StepGoa
                 },
                 {
                   id: "in_app" as const,
-                  title: "In-app banner",
-                  sub: "Home and menu · free",
+                  title: "In-app inbox",
+                  sub: "Notifications screen · free",
                 },
                 {
                   id: "whatsapp" as const,
@@ -232,12 +232,15 @@ export function StepGoal({ draft, onChange, options, reachableDevices }: StepGoa
               ]
             ).map((ch) => {
               const checked = draft.channels.includes(ch.id);
+              const available = (ch.id !== "whatsapp" && ch.id !== "sms") || !!options?.channels[ch.id];
               return (
                 <button
                   key={ch.id}
                   type="button"
+                  disabled={!available}
                   onClick={() => toggleChannel(ch.id)}
                   className={cn(
+                    "disabled:opacity-50 disabled:cursor-not-allowed",
                     "h-[62px] rounded-[12px] border p-[13px] flex items-center gap-3 text-left transition-colors cursor-pointer",
                     checked
                       ? "bg-[#e8f5fd] border-[#1c3a66]"
