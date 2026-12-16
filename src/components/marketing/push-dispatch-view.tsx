@@ -68,7 +68,7 @@ export function PushDispatchView() {
         link: link.trim() || null,
         couponId: couponId || null,
         scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
-        frequencyCapHours: Number(frequencyCapHours) || 24,
+        frequencyCapHours: frequencyCapHours === "" ? 24 : Number(frequencyCapHours),
         idempotencyKey,
       });
       setTitle("");

@@ -8,7 +8,7 @@ import {
   generatePairingCode,
   setAddDeviceModalOpen,
 } from "@/store/slices/store-devices-slice";
-import { StoreDeviceType } from "@/types/store-devices";
+import { ActivePairingCode, StoreDeviceType } from "@/types/store-devices";
 import { cn } from "@/lib/utils/cn";
 
 interface AddDeviceModalProps {
@@ -67,11 +67,12 @@ export function AddDeviceModal({
 }: AddDeviceModalProps) {
   const dispatch = useAppDispatch();
   const isOpen = useAppSelector((state) => state.storeDevices.isAddModalOpen);
-  const data = useAppSelector((state) => state.storeDevices.data);
+  const data = useAppSelector((state) =>
+    state.storeDevices.data?.storeId === storeIdOrCode ? state.storeDevices.data : null,
+  );
   const isGenerating = useAppSelector((state) => state.storeDevices.isGenerating);
 
   const stations = data?.stations ?? [];
-  const activePairingCode = data?.activePairingCode ?? null;
 
   const initialPreset =
     DEVICE_TYPES.find((t) => t.value === defaultType) ?? DEVICE_TYPES[0];
@@ -80,7 +81,11 @@ export function AddDeviceModal({
   const [deviceName, setDeviceName] = React.useState(initialPreset.defaultCode);
   const [selectedStationId, setSelectedStationId] = React.useState<string>("");
   const [customStation, setCustomStation] = React.useState<string>("Counter 1");
-  const [generatedCodeForName, setGeneratedCodeForName] = React.useState<string | null>(null);
+  const [issuedCode, setIssuedCode] = React.useState<(ActivePairingCode & {
+    deviceId: string;
+    previousActivation: string | null | undefined;
+  }) | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
   const [showQr, setShowQr] = React.useState(false);
   const [remainingSeconds, setRemainingSeconds] = React.useState(15 * 60);
@@ -92,88 +97,84 @@ export function AddDeviceModal({
     }
   }, [stations, selectedStationId]);
 
-  // Reset modal transient state when opened/closed
-  React.useEffect(() => {
-    if (!isOpen) {
-      setGeneratedCodeForName(null);
-      setShowQr(false);
-      setCopied(false);
-      return;
-    }
-    if (activePairingCode) {
-      setGeneratedCodeForName(activePairingCode.deviceName);
-      setDeviceType(activePairingCode.deviceType);
-      setDeviceName(activePairingCode.deviceName);
-    }
-  }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trackedDevice = data?.devices.find((device) => device.id === issuedCode?.deviceId);
+  const isPaired = Boolean(
+    issuedCode && trackedDevice?.activatedAtIso &&
+    trackedDevice.activatedAtIso !== issuedCode.previousActivation &&
+    !trackedDevice.pendingCode,
+  );
+  const isActiveCode = Boolean(
+    issuedCode && remainingSeconds > 0 && trackedDevice?.pendingCode === issuedCode.code,
+  );
 
-  // Real countdown computed from expiresAtIso
   React.useEffect(() => {
-    if (!isOpen || !activePairingCode?.expiresAtIso) return;
+    if (!isOpen || !issuedCode || isPaired) return;
     const updateRemaining = () => {
-      const diff = Math.max(
-        0,
-        Math.floor((new Date(activePairingCode.expiresAtIso).getTime() - Date.now()) / 1000)
-      );
-      setRemainingSeconds(diff);
+      setRemainingSeconds(Math.max(0, Math.ceil((Date.parse(issuedCode.expiresAtIso) - Date.now()) / 1000)));
     };
     updateRemaining();
     const timer = setInterval(updateRemaining, 1000);
     return () => clearInterval(timer);
-  }, [isOpen, activePairingCode?.expiresAtIso]);
+  }, [isOpen, issuedCode, isPaired]);
 
-  const trackedDevice = React.useMemo(() => {
-    const targetName = generatedCodeForName ?? activePairingCode?.deviceName;
-    if (!targetName || !data) return null;
-    return data.devices.find(
-      (d) => d.code.toUpperCase() === targetName.toUpperCase()
-    ) ?? null;
-  }, [data, generatedCodeForName, activePairingCode?.deviceName]);
-
-  const isPairedOnline =
-    trackedDevice != null && trackedDevice.status === "ONLINE";
-
-  // Poll backend every 2.5s while waiting for device activation
+  const waitingForPairing = isOpen && issuedCode !== null && remainingSeconds > 0 && !isPaired;
   React.useEffect(() => {
-    if (!isOpen || !activePairingCode || isPairedOnline) return;
-    const poller = setInterval(() => {
-      dispatch(fetchStoreDevices(storeIdOrCode));
-    }, 2500);
-    return () => clearInterval(poller);
-  }, [isOpen, activePairingCode, isPairedOnline, dispatch, storeIdOrCode]);
+    if (!waitingForPairing) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let cancelled = false;
+    const poll = async () => {
+      await dispatch(fetchStoreDevices(storeIdOrCode));
+      if (!cancelled) timer = setTimeout(poll, 2500);
+    };
+    timer = setTimeout(poll, 2500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [waitingForPairing, dispatch, storeIdOrCode]);
 
   if (!isOpen) return null;
 
-  const selectedStationObj = stations.find((s) => s.id === selectedStationId);
-  const resolvedStationName = selectedStationObj?.name ?? customStation;
+  // A POS terminal stands at a counter, not a kitchen station.
+  const isPos = deviceType === "POS";
+  const selectedStationObj = isPos ? undefined : stations.find((s) => s.id === selectedStationId);
+  const resolvedStationName = isPos ? customStation.trim() : (selectedStationObj?.name ?? customStation);
 
   const handleSelectType = (nextType: StoreDeviceType) => {
     const preset = DEVICE_TYPES.find((t) => t.value === nextType);
     if (!preset) return;
     setDeviceType(nextType);
     setDeviceName(preset.defaultCode);
-    setGeneratedCodeForName(null);
+    setIssuedCode(null);
+    setError(null);
   };
 
-  const handleGenerate = (e?: React.FormEvent) => {
+  const handleGenerate = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!deviceName.trim()) return;
+    if (isGenerating || !deviceName.trim()) return;
+    setIssuedCode(null);
+    setError(null);
     setShowQr(false);
     setCopied(false);
-    setGeneratedCodeForName(deviceName.trim().toUpperCase());
-    dispatch(
-      generatePairingCode({
-        storeIdOrCode,
-        deviceType,
-        deviceName: deviceName.trim(),
-        station: resolvedStationName,
-        stationId: selectedStationObj?.id,
-      })
-    );
+    const result = await dispatch(generatePairingCode({
+      storeIdOrCode,
+      deviceType,
+      deviceName: deviceName.trim(),
+      station: resolvedStationName,
+      ...(isPos ? { counterLabel: resolvedStationName } : { stationId: selectedStationObj?.id }),
+    }));
+    if (generatePairingCode.fulfilled.match(result)) {
+      const { pairing, pendingDevice } = result.payload;
+      setRemainingSeconds(Math.max(0, Math.ceil((Date.parse(pairing.expiresAtIso) - Date.now()) / 1000)));
+      setIssuedCode({ ...pairing, deviceId: pendingDevice.id, previousActivation: pendingDevice.activatedAtIso });
+    } else {
+      setError(result.error.message ?? "Failed to generate a pairing code.");
+    }
   };
 
   const handleAddAnother = () => {
-    setGeneratedCodeForName(null);
+    setIssuedCode(null);
+    setError(null);
     setShowQr(false);
     setCopied(false);
     const nextNum = (data?.devices.length ?? 0) + 1;
@@ -182,19 +183,26 @@ export function AddDeviceModal({
   };
 
   const handleCopy = async () => {
-    if (!activePairingCode) return;
+    if (!issuedCode || !isActiveCode) return;
     try {
-      await navigator.clipboard.writeText(activePairingCode.code);
+      await navigator.clipboard.writeText(issuedCode.code);
     } catch {
-      // Clipboard may be unavailable in non-HTTPS contexts.
+      setError("Could not copy the code. Enter it manually on the device.");
+      return;
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
 
   const currentSurface =
-    DEVICE_TYPES.find((t) => t.value === deviceType)?.surfaceName ?? "BRUVI KDS";
-  const showCodeBox = Boolean(activePairingCode && (generatedCodeForName || activePairingCode));
+    DEVICE_TYPES.find((t) => t.value === issuedCode?.deviceType)?.surfaceName ?? "BRUVI KDS";
+  const handleClose = () => {
+    setIssuedCode(null);
+    setError(null);
+    setShowQr(false);
+    setCopied(false);
+    dispatch(setAddDeviceModalOpen(false));
+  };
 
   return (
     <div
@@ -220,7 +228,7 @@ export function AddDeviceModal({
             </div>
             <button
               type="button"
-              onClick={() => dispatch(setAddDeviceModalOpen(false))}
+              onClick={handleClose}
               aria-label="Close modal"
               className="h-9 w-9 rounded-[10px] flex items-center justify-center text-text-muted hover:bg-gray-50 hover:text-text transition-colors cursor-pointer"
             >
@@ -239,6 +247,7 @@ export function AddDeviceModal({
                     key={item.value}
                     type="button"
                     onClick={() => handleSelectType(item.value)}
+                    disabled={isGenerating || Boolean(issuedCode)}
                     className={cn(
                       "rounded-[12px] py-2.5 px-2 border text-center transition-all cursor-pointer",
                       selected
@@ -263,6 +272,7 @@ export function AddDeviceModal({
               <input
                 type="text"
                 value={deviceName}
+                disabled={isGenerating || Boolean(issuedCode)}
                 onChange={(e) => setDeviceName(e.target.value)}
                 required
                 className="h-11 rounded-[12px] border border-border-input bg-surface px-3.5 text-body-s font-medium text-text focus:outline-none focus:border-primary"
@@ -271,10 +281,22 @@ export function AddDeviceModal({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-label text-text">Station / Kitchen</span>
-              {stations.length > 0 ? (
+              <span className="text-label text-text">{isPos ? "Counter" : "Station / Kitchen"}</span>
+              {isPos ? (
+                <input
+                  type="text"
+                  value={customStation}
+                  disabled={isGenerating || Boolean(issuedCode)}
+                  onChange={(e) => setCustomStation(e.target.value)}
+                  required
+                  maxLength={64}
+                  className="h-11 rounded-[12px] border border-border-input bg-surface px-3.5 text-body-s font-medium text-text focus:outline-none focus:border-primary"
+                  placeholder="Counter 1"
+                />
+              ) : stations.length > 0 ? (
                 <select
                   value={selectedStationId}
+                  disabled={isGenerating || Boolean(issuedCode)}
                   onChange={(e) => setSelectedStationId(e.target.value)}
                   className="h-11 rounded-[12px] border border-border-input bg-surface px-3.5 text-body-s font-medium text-text focus:outline-none focus:border-primary"
                 >
@@ -288,6 +310,7 @@ export function AddDeviceModal({
                 <input
                   type="text"
                   value={customStation}
+                  disabled={isGenerating || Boolean(issuedCode)}
                   onChange={(e) => setCustomStation(e.target.value)}
                   className="h-11 rounded-[12px] border border-border-input bg-surface px-3.5 text-body-s font-medium text-text focus:outline-none focus:border-primary"
                   placeholder="Bar 1"
@@ -296,8 +319,13 @@ export function AddDeviceModal({
             </label>
           </div>
 
+          {error && <p role="alert" className="text-body-s text-error">{error}</p>}
           {/* Activation Code Display or Generate CTA */}
-          {showCodeBox && activePairingCode ? (
+          {isPaired ? (
+            <p role="status" className="text-body-s font-semibold text-success">
+              {trackedDevice?.code} activated{trackedDevice?.status === "ONLINE" ? " & online" : ""}
+            </p>
+          ) : issuedCode && isActiveCode ? (
             <div className="rounded-[16px] bg-surface-inverse p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-overline-l text-text-inverse-secondary">
@@ -309,15 +337,15 @@ export function AddDeviceModal({
               </div>
 
               <div className="text-display-m tracking-wider text-white">
-                {activePairingCode.code}
+                {issuedCode.code}
               </div>
 
               {showQr && (
                 <div className="rounded-[12px] bg-white p-3 flex items-center justify-between gap-3">
                   <div className="text-caption text-text">
-                    <div className="font-bold">Pair {activePairingCode.deviceName}</div>
+                    <div className="font-bold">Pair {issuedCode.deviceName}</div>
                     <div className="text-text-muted mt-0.5">
-                      Code: {activePairingCode.code} · {activePairingCode.station}
+                      Code: {issuedCode.code} · {issuedCode.station}
                     </div>
                   </div>
                   <div className="h-12 w-12 rounded-[8px] border border-border bg-gray-50 flex items-center justify-center text-text">
@@ -362,24 +390,13 @@ export function AddDeviceModal({
               </div>
 
               <div className="border-t border-white/15 pt-3 flex flex-col gap-1.5">
-                {isPairedOnline ? (
-                  <div className="flex items-center gap-2 text-body-s font-semibold text-success">
-                    <Check className="h-4 w-4" />
-                    <span>{trackedDevice?.code} activated & online</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 text-body-s font-semibold text-white">
-                    <span className="h-2 w-2 rounded-full bg-warning animate-pulse" />
-                    <span>
-                      {isGenerating
-                        ? "Generating code..."
-                        : "Waiting for activation on device"}
-                    </span>
-                  </div>
-                )}
+                <div className="flex items-center gap-2 text-body-s font-semibold text-white">
+                  <span className="h-2 w-2 rounded-full bg-warning animate-pulse" />
+                  <span>Waiting for activation on device</span>
+                </div>
                 <p className="text-caption text-text-inverse-secondary">
                   Open {currentSurface} on the device and enter this code to pair it to{" "}
-                  {resolvedStationName}.
+                  {issuedCode.station}.
                 </p>
               </div>
             </div>
@@ -389,13 +406,13 @@ export function AddDeviceModal({
               disabled={isGenerating || !deviceName.trim()}
               className="h-11 w-full rounded-[12px] bg-surface-inverse hover:bg-navy-900 text-label font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
             >
-              {isGenerating ? "Generating pairing code…" : "Generate pairing code"}
+              {isGenerating ? "Generating pairing code…" : issuedCode ? "Generate a fresh pairing code" : "Generate pairing code"}
             </button>
           )}
 
           {/* Footer */}
           <div className="flex items-center justify-end gap-2 pt-1">
-            {showCodeBox && (
+            {issuedCode && (
               <button
                 type="button"
                 onClick={handleAddAnother}
@@ -406,7 +423,7 @@ export function AddDeviceModal({
             )}
             <button
               type="button"
-              onClick={() => dispatch(setAddDeviceModalOpen(false))}
+              onClick={handleClose}
               className="h-10 px-5 rounded-[12px] bg-primary hover:bg-navy-900 text-label text-white transition-colors cursor-pointer"
             >
               Done

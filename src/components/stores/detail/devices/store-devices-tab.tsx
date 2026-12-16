@@ -83,7 +83,7 @@ function StatusBadge({ device }: { device: StoreDevice }) {
 
 export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
   const dispatch = useAppDispatch();
-  const { data, isLoading, actionBanner } = useAppSelector((state) => state.storeDevices);
+  const { data, isLoading, isAddModalOpen, actionBanner } = useAppSelector((state) => state.storeDevices);
   const [showHowItWorks, setShowHowItWorks] = React.useState(false);
   const [selectedDeviceId, setSelectedDeviceId] = React.useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = React.useState<{
@@ -94,7 +94,7 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
     onConfirm: () => void;
   } | null>(null);
 
-  const storeKey = store.code || store.id;
+  const storeKey = store.id;
 
   React.useEffect(() => {
     if (storeKey) {
@@ -102,7 +102,15 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
     }
   }, [dispatch, storeKey]);
 
-  if (isLoading || !data) {
+  React.useEffect(() => {
+    if (!storeKey || isAddModalOpen) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") dispatch(fetchStoreDevices(storeKey));
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [dispatch, storeKey, isAddModalOpen]);
+
+  if (isLoading || data?.storeId !== storeKey) {
     return (
       <div className="rounded-[16px] border border-border bg-surface p-8 text-body-s text-text-muted">
         Loading store devices…
@@ -443,6 +451,7 @@ export function StoreDevicesTab({ store }: StoreDevicesTabProps) {
       </div>
 
       <AddDeviceModal
+        key={storeKey}
         storeIdOrCode={storeKey}
         storeName={store.name}
         defaultType="KDS"

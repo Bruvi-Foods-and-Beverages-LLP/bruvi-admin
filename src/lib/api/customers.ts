@@ -106,7 +106,7 @@ export const CustomersApi = {
   async sendMessage(
     id: string,
     payload: { channel: 'push' | 'whatsapp' | 'sms'; message: string },
-  ): Promise<{ success: boolean; message: string }> {
+  ): Promise<{ success: boolean; devices: number }> {
     return await apiClient.post(`/admin/customers/${encodeURIComponent(id)}/message`, payload);
   },
 

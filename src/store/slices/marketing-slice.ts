@@ -1,12 +1,12 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
+import { istToday } from "@/lib/utils/ist-today";
 import { MarketingState, MarketingTab } from "@/types/marketing";
 import {
   MarketingApi,
-  getDynamicDateContext,
   type CreateMarketingCampaignPayload,
 } from "@/lib/api/marketing";
 
-const dateCtx = getDynamicDateContext();
+const today = istToday();
 
 const initialState: MarketingState = {
   activeTab: "overview",
@@ -24,28 +24,19 @@ const initialState: MarketingState = {
   timelineEvents: [],
   liveCampaigns: [],
   channelPerformance: [],
-  campaignsList: [],
-  selectedMonth: dateCtx.selectedMonth,
-  currentDay: dateCtx.currentDay,
-  totalDaysInMonth: dateCtx.totalDaysInMonth,
+  campaignsVersion: 0,
+  selectedMonth: today.monthYear,
+  currentDay: today.day,
+  totalDaysInMonth: today.daysInMonth,
   isCreateCampaignOpen: false,
+  createCampaignSegment: null,
   isLoading: false,
   error: null,
 };
 
 export const fetchMarketingOverview = createAsyncThunk(
   "marketing/fetchOverview",
-  async (month?: string) => {
-    return await MarketingApi.getOverview(month);
-  },
-);
-
-export const fetchMarketingCampaigns = createAsyncThunk(
-  "marketing/fetchCampaigns",
-  async () => {
-    const res = await MarketingApi.getCampaigns({ page: 1, limit: 50 });
-    return res.items;
-  },
+  () => MarketingApi.getOverview(),
 );
 
 export const createMarketingCampaign = createAsyncThunk(
@@ -53,7 +44,6 @@ export const createMarketingCampaign = createAsyncThunk(
   async (payload: CreateMarketingCampaignPayload, { dispatch }) => {
     const created = await MarketingApi.createCampaign(payload);
     void dispatch(fetchMarketingOverview());
-    void dispatch(fetchMarketingCampaigns());
     return created;
   },
 );
@@ -67,9 +57,11 @@ export const marketingSlice = createSlice({
     },
     setIsCreateCampaignOpen: (state, action: PayloadAction<boolean>) => {
       state.isCreateCampaignOpen = action.payload;
+      state.createCampaignSegment = null;
     },
-    setSelectedMonth: (state, action: PayloadAction<string>) => {
-      state.selectedMonth = action.payload;
+    targetSegment: (state, action: PayloadAction<{ id: string; name: string }>) => {
+      state.isCreateCampaignOpen = true;
+      state.createCampaignSegment = action.payload;
     },
   },
   extraReducers: (builder) => {
@@ -92,11 +84,9 @@ export const marketingSlice = createSlice({
         state.isLoading = false;
         state.error = action.error.message || "Failed to load marketing overview";
       })
-      .addCase(fetchMarketingCampaigns.fulfilled, (state, action) => {
-        state.campaignsList = action.payload;
-      })
       .addCase(createMarketingCampaign.fulfilled, (state) => {
         state.isCreateCampaignOpen = false;
+        state.campaignsVersion += 1;
       });
   },
 });
@@ -104,7 +94,7 @@ export const marketingSlice = createSlice({
 export const {
   setActiveTab,
   setIsCreateCampaignOpen,
-  setSelectedMonth,
+  targetSegment,
 } = marketingSlice.actions;
 
 export default marketingSlice.reducer;

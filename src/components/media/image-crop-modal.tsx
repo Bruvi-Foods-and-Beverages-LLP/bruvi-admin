@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import Cropper, { type Area, type Point } from "react-easy-crop";
 import { AlertTriangle, Crop, Loader2, Minus, Plus, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,18 @@ function CropDialog({
   const [areaPixels, setAreaPixels] = React.useState<Area | null>(null);
   const [objectUrl, setObjectUrl] = React.useState<string | null>(null);
   const titleId = React.useId();
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
+
+  React.useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, []);
 
   // Decode once (EXIF-oriented) so the crop is cut from exactly what the user sees.
   // The preview URL is created and revoked by the same effect run: a Strict Mode
@@ -118,17 +131,20 @@ function CropDialog({
 
   const setZoomClamped = (value: number) => setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value)));
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-in fade-in"
+  const content = (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onCancel();
+      }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) onCancel();
       }}
+      className="fixed inset-0 z-[9999] m-auto flex max-h-none max-w-none w-screen h-screen items-center justify-center bg-black/45 p-4 backdrop:bg-transparent animate-in fade-in"
     >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
         className="flex w-full max-w-[520px] flex-col overflow-hidden rounded-[16px] border border-border bg-white shadow-floating"
       >
         {/* Header */}
@@ -251,6 +267,9 @@ function CropDialog({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(content, document.body);
 }

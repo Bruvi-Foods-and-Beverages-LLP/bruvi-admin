@@ -1,49 +1,21 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React from "react";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setActiveTab } from "@/store/slices/marketing-slice";
-import { TimelineEvent, ColorTheme } from "@/types/marketing";
+import { istToday } from "@/lib/utils/ist-today";
+import { ColorTheme } from "@/types/marketing";
 
 /**
  * Interactive Campaign Calendar Timeline (Figma 474:241350, 1136x199px)
  * - The Day Line is rendered strictly ON TOP of all ribbons and markers (z-30) without visual cuts.
- * - Dynamically pins to the real current date (day, weekday, month, and year).
+ * - Shows the month the server sent; the today line only appears in the current month.
  * - Responsive 28-31 day track spanning with mathematically exact column centering.
  */
 export function CampaignCalendarTimeline() {
   const dispatch = useAppDispatch();
-  const {
-    timelineEvents,
-    selectedMonth: storeSelectedMonth,
-  } = useAppSelector((state) => state.marketing);
-
-  // Dynamic real-time date context
-  const dateInfo = useMemo(() => {
-    const now = new Date();
-    const currentDay = now.getDate();
-    const currentYear = now.getFullYear();
-    const currentMonthIndex = now.getMonth();
-    const monthLong = now.toLocaleString("en-US", { month: "long" });
-    const monthShort = now.toLocaleString("en-US", { month: "short" });
-    const weekday = now.toLocaleString("en-US", { weekday: "short" });
-    const totalDays = new Date(currentYear, currentMonthIndex + 1, 0).getDate();
-
-    return {
-      currentDay,
-      totalDays,
-      monthLong,
-      monthShort,
-      weekday,
-      currentYear,
-      monthYear: `${monthLong} ${currentYear}`,
-      formattedToday: `Today ${weekday} ${currentDay} ${monthShort}`,
-    };
-  }, []);
-
-  const currentDay = dateInfo.currentDay;
-  const totalDaysInMonth = dateInfo.totalDays;
-  const displayMonth = storeSelectedMonth || dateInfo.monthYear;
+  const { timelineEvents, selectedMonth, currentDay, totalDaysInMonth } = useAppSelector((state) => state.marketing);
+  const formattedToday = `Today ${istToday().short}`;
 
   // Generate days array (1..totalDaysInMonth)
   const days = Array.from({ length: totalDaysInMonth }, (_, i) => i + 1);
@@ -86,7 +58,7 @@ export function CampaignCalendarTimeline() {
   };
 
   // Exact horizontal center position of current day column (0% to 100%)
-  const todayPercent = ((currentDay - 0.5) / totalDaysInMonth) * 100;
+  const todayPercent = currentDay === null ? null : ((currentDay - 0.5) / totalDaysInMonth) * 100;
 
   return (
     <div className="w-full min-h-[199px] bg-white border border-[#dce2ea] rounded-[16px] p-[21px] flex flex-col gap-3 shadow-2xs overflow-hidden">
@@ -95,10 +67,10 @@ export function CampaignCalendarTimeline() {
         {/* Left: Dynamic Month Title + Real-time Subtitle */}
         <div className="flex flex-col sm:flex-row items-start sm:items-baseline gap-2 sm:gap-3">
           <h2 className="text-[18px] leading-[26px] font-extrabold text-[#0f2340] font-manrope">
-            {displayMonth} calendar
+            {selectedMonth} calendar
           </h2>
           <span className="text-[12px] leading-[16px] font-medium text-[#3f4b5e] font-manrope">
-            {dateInfo.formattedToday} · Come back to Phin runs always-on (WhatsApp)
+            {formattedToday}
           </span>
         </div>
 
@@ -137,7 +109,7 @@ export function CampaignCalendarTimeline() {
         {timelineEvents.length === 0 && (
           <div className="w-full h-[76px] flex items-center justify-center rounded-[12px] border border-dashed border-[#DCE2EA] bg-[#F5F7FA]/60 px-4">
             <span className="text-[13px] font-medium text-[#55647A] font-manrope">
-              No data record · No campaigns scheduled in {displayMonth}
+              No data record · No campaigns scheduled in {selectedMonth}
             </span>
           </div>
         )}
@@ -210,14 +182,16 @@ export function CampaignCalendarTimeline() {
           - Features a top pin head dot placed above the green ribbon.
           - Centered dynamically on the current date: calc(todayPercent - 1px).
         */}
+        {todayPercent !== null && (
         <div
           style={{ left: `calc(${todayPercent}% - 1px)`, zIndex: 50 }}
           className="absolute -top-[13px] bottom-0 w-[2px] bg-[#1c3a66] pointer-events-none transition-all duration-300"
-          title={`Today: ${dateInfo.formattedToday}`}
+          title={formattedToday}
         >
           {/* Top connecting pin head at the date row border */}
           <div className="w-2.5 h-2.5 -ml-[4px] -mt-[4px] rounded-full bg-[#1c3a66] ring-2 ring-white shadow-xs" />
         </div>
+        )}
       </div>
     </div>
   );

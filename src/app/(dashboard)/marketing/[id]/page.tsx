@@ -3,16 +3,11 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { CampaignDetailHeader } from "@/components/marketing/detail/campaign-detail-header";
-import {
-  CampaignProgressStepper,
-  CampaignStep,
-} from "@/components/marketing/detail/campaign-progress-stepper";
-import {
-  CampaignMessageEditor,
-  CampaignChannelTab,
-} from "@/components/marketing/detail/campaign-message-editor";
+import { CampaignActions } from "@/components/marketing/detail/campaign-actions";
+import { CampaignMessageEditor } from "@/components/marketing/detail/campaign-message-editor";
 import { CampaignLivePreview } from "@/components/marketing/detail/campaign-live-preview";
-import { MarketingApi } from "@/lib/api/marketing";
+import { useSendingCampaign } from "@/components/marketing/use-sending-campaign";
+import { MarketingApi, type MarketingCampaignDetail } from "@/lib/api/marketing";
 
 interface CampaignDetailPageProps {
   params: Promise<{ id: string }>;
@@ -25,89 +20,73 @@ export default function CampaignDetailPage({ params }: CampaignDetailPageProps) 
 
   const [campaignName, setCampaignName] = React.useState("Campaign");
   const [campaignCode, setCampaignCode] = React.useState("CMP");
-  const [loading, setLoading] = React.useState(true);
+  const [campaign, setCampaign] = React.useState<MarketingCampaignDetail | null>(null);
   const [saving, setSaving] = React.useState(false);
 
   // Form State
-  const [currentStep, setCurrentStep] = React.useState<CampaignStep>("message");
-  const [channel, setChannel] = React.useState<CampaignChannelTab>("push");
   const [title, setTitle] = React.useState("");
   const [body, setBody] = React.useState("");
   const [deepLink, setDeepLink] = React.useState("/menu");
-  const [imageFileName, setImageFileName] = React.useState("");
+  const [imageUrl, setImageUrl] = React.useState("");
 
   // Feedback notifications
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     MarketingApi.getCampaign(campaignId)
       .then((c) => {
         if (cancelled) return;
+        setCampaign(c);
         setCampaignName(c.name);
         setCampaignCode(c.code);
         setTitle(c.title);
         setBody(c.body);
         setDeepLink(c.link || "/menu");
-        setImageFileName(c.imageUrl || "");
-        if (c.channels.includes("in_app") && !c.channels.includes("push")) setChannel("in-app");
-        else if (c.channels.includes("whatsapp")) setChannel("whatsapp");
-        else setChannel("push");
+        setImageUrl(c.imageUrl || "");
       })
       .catch((err) => {
         if (!cancelled) {
           setFeedback(err instanceof Error ? err.message : "Failed to load campaign");
         }
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+
     return () => {
       cancelled = true;
     };
   }, [campaignId]);
 
-  const handleSaveDraft = async () => {
+  useSendingCampaign(campaign, setCampaign);
+
+  const edits = () => ({
+    title: title.trim() || campaignName,
+    body: body.trim() || campaignName,
+    link: deepLink.trim() || null,
+    imageUrl: imageUrl.trim() || null,
+  });
+
+  const showFeedback = (message: string) => {
+    setFeedback(message);
+    setTimeout(() => setFeedback(null), 4000);
+  };
+
+  const handleSave = async () => {
     setSaving(true);
     try {
-      await MarketingApi.updateCampaign(campaignId, {
-        title: title.trim() || campaignName,
-        body: body.trim() || campaignName,
-        link: deepLink.trim() || null,
-        imageUrl: imageFileName.trim() || null,
-      });
-      setFeedback("Campaign draft saved to database.");
+      setCampaign(await MarketingApi.updateCampaign(campaignId, edits()));
+      showFeedback("Changes saved.");
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Failed to save draft.");
+      showFeedback(err instanceof Error ? err.message : "Failed to save changes.");
     } finally {
       setSaving(false);
-      setTimeout(() => setFeedback(null), 3500);
     }
   };
 
-  const handleContinue = async () => {
-    if (currentStep === "message") setCurrentStep("offer");
-    else if (currentStep === "offer") setCurrentStep("schedule");
-    else if (currentStep === "schedule") setCurrentStep("review");
-    else {
-      setSaving(true);
-      try {
-        await MarketingApi.updateCampaign(campaignId, {
-          title: title.trim() || campaignName,
-          body: body.trim() || campaignName,
-          link: deepLink.trim() || null,
-          imageUrl: imageFileName.trim() || null,
-        });
-        await MarketingApi.launchCampaign(campaignId);
-        setFeedback("Campaign launched with anti-duplication & frequency capping.");
-      } catch (err) {
-        setFeedback(err instanceof Error ? err.message : "Failed to launch campaign.");
-      } finally {
-        setSaving(false);
-        setTimeout(() => setFeedback(null), 4000);
-      }
-    }
+  // Saving and sending is one request, so a retry cannot send twice
+  const handleSend = async () => {
+    const sent = await MarketingApi.updateCampaign(campaignId, { ...edits(), sendNow: true });
+    setCampaign(sent);
+    showFeedback(sent.isAlwaysOn ? "Campaign started." : "Sending has started. This page shows the result when it is done.");
   };
 
   const handleInsertToken = (token: string) => {
@@ -134,43 +113,52 @@ export default function CampaignDetailPage({ params }: CampaignDetailPageProps) 
       <CampaignDetailHeader
         campaignName={campaignName}
         campaignCode={campaignCode}
-        onSaveDraft={handleSaveDraft}
-        onContinue={handleContinue}
+        statusBadge={campaign?.tableStatus}
+        actions={
+          campaign && (
+            <CampaignActions
+              campaign={campaign}
+              saving={saving}
+              onSave={handleSave}
+              onSend={handleSend}
+              onChanged={setCampaign}
+              onDeleted={() => router.push("/marketing")}
+            />
+          )
+        }
       />
 
-      {/* 2. Visual 6-Step Progress Tracker (Figma 474:242178, 1136x50px) */}
-      <CampaignProgressStepper
-        currentStep={currentStep}
-        onStepClick={(step) => setCurrentStep(step)}
-      />
+      {campaign?.failureReason && (
+        <div role="alert" className="w-full bg-[#fce8e6] text-[#c0352b] px-4 py-2.5 rounded-[12px] text-[14px] font-bold">
+          This campaign did not go out: {campaign.failureReason}
+        </div>
+      )}
 
-      {/* 3. Main 2-Column Authoring Layout (Figma 474:242212, 1136x575px, gap: 24px) */}
+      {campaign?.status === "SENDING" && (
+        <div role="status" className="w-full bg-[#e8f5fd] text-[#1c3a66] px-4 py-2.5 rounded-[12px] text-[14px] font-bold">
+          Sending now · {campaign.metrics.sent.toLocaleString("en-IN")} reached so far
+        </div>
+      )}
+
+      {/* 2. Main 2-Column Authoring Layout (Figma 474:242212, 1136x575px, gap: 24px) */}
       <div className="w-full flex flex-col lg:flex-row items-start gap-6">
         {/* Left Column: Form & Details Entering (Figma 474:242213, 712px width) */}
         <CampaignMessageEditor
-          channel={channel}
-          onChannelChange={setChannel}
+          audienceLabel={campaign?.audienceLabel}
+          audienceCount={campaign?.metrics.targeted}
           title={title}
           onTitleChange={setTitle}
           body={body}
           onBodyChange={setBody}
           deepLink={deepLink}
           onDeepLinkChange={setDeepLink}
-          imageFileName={imageFileName}
-          onReplaceImage={() => {
-            const newName = prompt("Enter replacement image filename:", imageFileName);
-            if (newName) setImageFileName(newName);
-          }}
+          imageUrl={imageUrl}
+          onImageUrlChange={setImageUrl}
           onInsertToken={handleInsertToken}
         />
 
         {/* Right Column: Live Phone Preview Mock (Figma 474:242277, 400px width) */}
-        <CampaignLivePreview
-          title={title}
-          body={body}
-          imageFileName={imageFileName}
-          sampleCustomerName="Saisubbireddy"
-        />
+        <CampaignLivePreview title={title} body={body} link={deepLink} imageUrl={imageUrl} />
       </div>
     </div>
   );

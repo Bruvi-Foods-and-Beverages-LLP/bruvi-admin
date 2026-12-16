@@ -19,11 +19,16 @@ export interface CategoryItem {
   description?: string | null;
   colorTheme?: string;
   bgColorTheme?: string;
+  color_theme?: string;
+  bg_color_theme?: string;
   colorHex?: string;
   bgColorHex?: string;
   displayOrder: number;
+  display_order?: number;
   itemCount?: number;
   isActive?: boolean;
+  is_active?: boolean;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface ProductVariant {

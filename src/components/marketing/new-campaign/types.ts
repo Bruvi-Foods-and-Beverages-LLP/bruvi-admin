@@ -1,4 +1,3 @@
-import type { CampaignChannelTab } from "@/components/marketing/detail/campaign-message-editor";
 import type { CampaignStep } from "@/components/marketing/detail/campaign-progress-stepper";
 
 export type CampaignGoalId =
@@ -9,7 +8,7 @@ export type CampaignGoalId =
   | "club_growth"
   | "announce";
 
-export type OfferMode = "none" | "coupon" | "bonus" | "points";
+export type OfferMode = "none" | "coupon";
 export type ScheduleMode = "now" | "schedule" | "always_on";
 
 export interface NewCampaignDraft {
@@ -32,7 +31,6 @@ export interface NewCampaignDraft {
   excludeActiveCampaigns: boolean;
 
   // Step 3: Message
-  activeMessageChannel: CampaignChannelTab;
   title: string;
   body: string;
   deepLink: string;
@@ -42,14 +40,12 @@ export interface NewCampaignDraft {
   offerMode: OfferMode;
   couponId: string;
   budget: string;
-  pointsMultiplier: string;
 
   // Step 5: Schedule
   scheduleMode: ScheduleMode;
   startDate: string;
   startTime: string;
   endDate: string;
-  sendTimeOptimized: boolean;
   quietHours: boolean;
   frequencyCapHours: number;
 
@@ -138,6 +134,10 @@ export function nextStepLabel(step: CampaignStep, scheduleMode: ScheduleMode): s
     case "schedule":
       return "Continue to Review";
     case "review":
-      return scheduleMode === "now" ? "Launch campaign" : "Schedule campaign";
+      return scheduleMode === "now"
+        ? "Launch campaign"
+        : scheduleMode === "always_on"
+          ? "Start campaign"
+          : "Schedule campaign";
   }
 }

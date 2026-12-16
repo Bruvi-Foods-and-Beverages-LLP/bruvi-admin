@@ -46,15 +46,17 @@ export const generatePairingCode = createAsyncThunk<
     deviceName: string;
     station: string;
     stationId?: string;
+    /** POS only: the counter the terminal stands at. */
+    counterLabel?: string;
   }
 >(
   "storeDevices/generateCode",
-  async ({ storeIdOrCode, deviceType, deviceName, station, stationId }) => {
+  async ({ storeIdOrCode, deviceType, deviceName, station, stationId, counterLabel }) => {
     return apiRequest<{ pairing: ActivePairingCode; pendingDevice: StoreDevice }>(
       `/api/proxy/v1/admin/outlets/${encodeURIComponent(storeIdOrCode)}/devices/pairing-code`,
       {
         method: "POST",
-        body: JSON.stringify({ deviceType, deviceName, station, stationId }),
+        body: JSON.stringify({ deviceType, deviceName, station, stationId, counterLabel }),
       }
     );
   }

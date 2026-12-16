@@ -3,6 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { RbacGuard } from "@/components/auth/rbac-guard";
+import { COUPON_EDIT_ROLES } from "@/lib/api/coupons";
 import { useAppDispatch } from "@/store";
 import { setActiveTab } from "@/store/slices/marketing-slice";
 import type { MarketingTab } from "@/types/marketing";
@@ -46,7 +48,11 @@ export function CouponPageShell({ crumb, title, badge, actions, children }: {
               {badge}
             </div>
           </div>
-          {actions && <div className="flex items-center gap-2">{actions}</div>}
+          {actions && (
+            <RbacGuard roles={COUPON_EDIT_ROLES} fallback={<span className="text-[14px] text-[#55647a] font-manrope">View only</span>}>
+              <div className="flex items-center gap-2">{actions}</div>
+            </RbacGuard>
+          )}
         </div>
         <div className="w-full h-[37px] border-b border-[#dce2ea] flex items-center gap-6">
           {TABS.map((t) => (
