@@ -70,6 +70,7 @@ export const DEFAULT_CMS_STATE: CmsState = {
       label: "Dynamic Greeting",
       description: "Personalized Archivo Display greeting anchored below pickup header.",
       enabled: true,
+      isSystem: true,
     },
     {
       id: "sec-hero-banner",
@@ -77,6 +78,7 @@ export const DEFAULT_CMS_STATE: CmsState = {
       label: "16:9 Hero Image Banner",
       description: "Full-width 16:9 image-only banner with navigation above Your Usual.",
       enabled: true,
+      isSystem: true,
       bannerId: null,
     },
     {
@@ -85,6 +87,7 @@ export const DEFAULT_CMS_STATE: CmsState = {
       label: "Your Usual",
       description: "Dark navy 1-tap reorder card for the customer's signature drink.",
       enabled: true,
+      isSystem: true,
     },
     {
       id: "sec-categories",
@@ -92,6 +95,7 @@ export const DEFAULT_CMS_STATE: CmsState = {
       label: "Quick Categories",
       description: "4-column horizontal icon tiles synced from Catalog Categories API.",
       enabled: true,
+      isSystem: true,
     },
     {
       id: "sec-promo-1",
@@ -99,6 +103,7 @@ export const DEFAULT_CMS_STATE: CmsState = {
       label: "Bruvi Lab Banner",
       description: "Live Bruvi Lab spotlight banner synced automatically from Lab API.",
       enabled: true,
+      isSystem: true,
       bannerId: null,
     },
     {
@@ -107,6 +112,7 @@ export const DEFAULT_CMS_STATE: CmsState = {
       label: "Sub-Banner (18:5 Image)",
       description: "Elongated image-only promotional strip matching Lab banner height.",
       enabled: false,
+      isSystem: true,
       bannerId: null,
     },
     {
@@ -115,6 +121,7 @@ export const DEFAULT_CMS_STATE: CmsState = {
       label: "Popular at Store",
       description: "Horizontal 171px product shelf synced from Catalog & Store Menu API.",
       enabled: true,
+      isSystem: true,
     },
   ],
   categories: [],

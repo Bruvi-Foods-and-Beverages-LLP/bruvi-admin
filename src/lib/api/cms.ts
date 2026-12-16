@@ -76,10 +76,15 @@ export const CmsApi = {
         description: s.description ?? "",
         displayOrder: idx,
         enabled: s.enabled,
+        isSystem: s.isSystem,
         bannerId: s.bannerId ?? null,
         config: s.config ?? {},
       })),
     });
+  },
+
+  async deleteHomeSection(id: string): Promise<{ success: boolean }> {
+    return apiClient.delete<{ success: boolean }>(`/admin/cms/home/sections/${id}`);
   },
 
   async publishHomeLayout(): Promise<CmsBackendHomeState> {

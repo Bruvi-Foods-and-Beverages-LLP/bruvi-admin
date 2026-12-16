@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { BruviIcon, type BruviIconName } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
 import type { CmsSection, CmsSectionType, CmsState, CmsTab } from "@/types/cms";
-import { GripVertical, Plus, ArrowUpRight, Eye, EyeOff } from "lucide-react";
+import { GripVertical, Plus, ArrowUpRight, Pencil, Trash2, Eye, EyeOff } from "lucide-react";
 
 interface HomeLayoutBuilderProps {
   state: CmsState;
@@ -35,7 +35,9 @@ interface HomeLayoutBuilderProps {
   onReorderSections: (sections: CmsSection[]) => void;
   onToggleSection: (id: string, enabled: boolean) => void;
   onUpdateGreeting: (prefix: string) => void;
-  onAddSubBannerSection: () => void;
+  onOpenAddSection: () => void;
+  onEditSection: (section: CmsSection) => void;
+  onDeleteSection: (id: string) => void;
   onNavigateTab: (tab: CmsTab) => void;
 }
 
@@ -48,6 +50,12 @@ const SECTION_ICON: Record<CmsSectionType, BruviIconName> = {
   sub_banner: "tag",
   lab_preview: "flask",
   popular_products: "star",
+  custom_banner: "monitor",
+  custom_category_grid: "layout",
+  custom_product_carousel: "coffee",
+  custom_product_grid: "layout",
+  custom_offers: "tag",
+  custom_price_band: "tag",
 };
 
 const SECTION_TARGET_TAB: Record<CmsSectionType, CmsTab | null> = {
@@ -59,6 +67,12 @@ const SECTION_TARGET_TAB: Record<CmsSectionType, CmsTab | null> = {
   sub_banner: "banners",
   lab_preview: null,
   popular_products: "featured",
+  custom_banner: null,
+  custom_category_grid: null,
+  custom_product_carousel: null,
+  custom_product_grid: null,
+  custom_offers: null,
+  custom_price_band: null,
 };
 
 function SortableSectionRow({
@@ -67,6 +81,8 @@ function SortableSectionRow({
   isSelected,
   onSelect,
   onToggle,
+  onEdit,
+  onDelete,
   onNavigateTab,
 }: {
   section: CmsSection;
@@ -74,6 +90,8 @@ function SortableSectionRow({
   isSelected: boolean;
   onSelect: () => void;
   onToggle: (enabled: boolean) => void;
+  onEdit: () => void;
+  onDelete: () => void;
   onNavigateTab: (tab: CmsTab) => void;
 }) {
   const {
@@ -91,6 +109,7 @@ function SortableSectionRow({
   };
 
   const targetTab = SECTION_TARGET_TAB[section.type];
+  const isCustom = !section.isSystem && section.type.startsWith("custom_");
 
   return (
     <div
@@ -146,11 +165,36 @@ function SortableSectionRow({
         </p>
       </div>
 
-      {/* Quick Configure + Toggle */}
+      {/* Quick Configure + Edit/Delete + Toggle */}
       <div
-        className="flex items-center gap-2.5 shrink-0"
+        className="flex items-center gap-2 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
+        {isCustom && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onEdit}
+              className="h-8 px-2.5 text-caption-bold text-primary hover:bg-surface-brand"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Edit</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onDelete}
+              aria-label={`Delete ${section.label}`}
+              className="h-8 w-8 p-0 text-text-muted hover:text-red-600 hover:bg-red-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          </>
+        )}
+
         {targetTab && (
           <Button
             type="button"
@@ -181,7 +225,9 @@ export function HomeLayoutBuilder({
   onReorderSections,
   onToggleSection,
   onUpdateGreeting,
-  onAddSubBannerSection,
+  onOpenAddSection,
+  onEditSection,
+  onDeleteSection,
   onNavigateTab,
 }: HomeLayoutBuilderProps) {
   const sensors = useSensors(
@@ -222,10 +268,10 @@ export function HomeLayoutBuilder({
             type="button"
             variant="workspace"
             size="compact"
-            onClick={onAddSubBannerSection}
+            onClick={onOpenAddSection}
           >
             <Plus className="w-4 h-4 text-primary" />
-            <span>Add Sub-Banner</span>
+            <span>Add Section</span>
           </Button>
         </CardHeader>
 
@@ -247,6 +293,8 @@ export function HomeLayoutBuilder({
                   isSelected={selectedSectionId === section.id}
                   onSelect={() => onSelectSection(section.id)}
                   onToggle={(enabled) => onToggleSection(section.id, enabled)}
+                  onEdit={() => onEditSection(section)}
+                  onDelete={() => onDeleteSection(section.id)}
                   onNavigateTab={onNavigateTab}
                 />
               ))}
