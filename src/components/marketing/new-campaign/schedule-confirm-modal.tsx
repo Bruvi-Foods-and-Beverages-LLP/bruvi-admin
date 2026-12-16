@@ -22,6 +22,7 @@ export function ScheduleConfirmModal({
   if (!open) return null;
 
   const isImmediate = draft.scheduleMode === "now";
+  const isAlwaysOn = draft.scheduleMode === "always_on";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2340]/40 backdrop-blur-[2px] p-4">
@@ -34,7 +35,9 @@ export function ScheduleConfirmModal({
             <h2 className="font-sans text-[22px] leading-[28px] font-extrabold text-[#0F2340] mt-0.5">
               {isImmediate
                 ? "Launch campaign now?"
-                : `Schedule for ${draft.startDate} ${draft.startTime}?`}
+                : isAlwaysOn
+                  ? "Start always-on campaign?"
+                  : `Schedule for ${draft.startDate} ${draft.startTime}?`}
             </h2>
           </div>
           <button
@@ -51,6 +54,8 @@ export function ScheduleConfirmModal({
           <p className="text-[14px] text-[#3F4B5E]">
             {isImmediate
               ? "Notifications will be queued immediately with per-user anti-duplication and frequency-cap protection."
+              : isAlwaysOn
+                ? `Everyone in ${draft.audienceLabel} gets this message once. Customers who qualify later are checked for every hour and get it once too, until ${draft.endDate || "you stop the campaign"}.`
               : "Once scheduled, the campaign will be queued automatically at the target time."}
           </p>
 
@@ -91,7 +96,9 @@ export function ScheduleConfirmModal({
               ? "Processing..."
               : isImmediate
                 ? "Launch campaign"
-                : "Schedule campaign"}
+                : isAlwaysOn
+                  ? "Start campaign"
+                  : "Schedule campaign"}
           </button>
         </div>
       </div>

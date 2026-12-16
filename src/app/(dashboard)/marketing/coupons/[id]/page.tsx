@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { RbacGuard } from "@/components/auth/rbac-guard";
+import { COUPON_EDIT_ROLES } from "@/lib/api/coupons";
 import { useRouter } from "next/navigation";
 import { CouponEditor } from "@/components/marketing/coupons/coupon-editor";
 import { CouponPageShell, primaryBtn, secondaryBtn } from "@/components/marketing/coupons/coupon-page-shell";
@@ -156,18 +158,20 @@ export default function CouponDetailPage({ params }: { params: Promise<{ id: str
             />
           </fieldset>
           {!archived && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(`Archive ${coupon.code}? Customers can no longer use it. Order history keeps it.`)) {
-                  void run(() => CouponsApi.archive(coupon.id), "Coupon archived").then(() => router.refresh());
-                }
-              }}
-              className="self-start text-[14px] font-bold text-[#c0352b] hover:underline font-manrope cursor-pointer"
-            >
-              Archive coupon
-            </button>
+            <RbacGuard roles={COUPON_EDIT_ROLES}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`Archive ${coupon.code}? Customers can no longer use it. Order history keeps it.`)) {
+                    void run(() => CouponsApi.archive(coupon.id), "Coupon archived").then(() => router.refresh());
+                  }
+                }}
+                className="self-start text-[14px] font-bold text-[#c0352b] hover:underline font-manrope cursor-pointer"
+              >
+                Archive coupon
+              </button>
+            </RbacGuard>
           )}
         </div>
         <div className="w-full lg:w-[400px] flex flex-col gap-4">

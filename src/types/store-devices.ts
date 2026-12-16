@@ -25,6 +25,7 @@ export interface StoreDevice {
   status: StoreDeviceStatus;
   statusLabel: string;
   lastSeenLabel: string;
+  activatedAtIso?: string | null;
   version: string;
   updateAvailable?: boolean;
   isDisabled?: boolean;

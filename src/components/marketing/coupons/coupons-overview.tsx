@@ -5,7 +5,9 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { Pagination, DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils/cn";
+import { RbacGuard } from "@/components/auth/rbac-guard";
 import {
+  COUPON_EDIT_ROLES,
   CouponsApi,
   type CouponListItem,
   type CouponStatusFilter,
@@ -178,9 +180,11 @@ export function CouponsOverview() {
                   {q || status !== "all" ? "Try another search or status." : "Create the first code customers can use in the app."}
                 </span>
                 {!q && status === "all" && (
-                  <Link href="/marketing/coupons/new" className="mt-2 h-9 px-4 inline-flex items-center rounded-[12px] bg-[#1c3a66] hover:bg-[#0f2340] text-white text-[14px] font-bold">
-                    New coupon
-                  </Link>
+                  <RbacGuard roles={COUPON_EDIT_ROLES}>
+                    <Link href="/marketing/coupons/new" className="mt-2 h-9 px-4 inline-flex items-center rounded-[12px] bg-[#1c3a66] hover:bg-[#0f2340] text-white text-[14px] font-bold">
+                      New coupon
+                    </Link>
+                  </RbacGuard>
                 )}
               </div>
             ) : (

@@ -168,18 +168,6 @@ export const issueCustomerCouponAction = createAsyncThunk(
   }
 );
 
-export const sendCustomerMessageAction = createAsyncThunk(
-  "customers/sendMessage",
-  async ({ id, channel, message }: { id: string; channel: "push" | "whatsapp" | "sms"; message: string }, { rejectWithValue }) => {
-    try {
-      const res = await CustomersApi.sendMessage(id, { channel, message });
-      return res;
-    } catch (err: any) {
-      return rejectWithValue(err.message || "Failed to send message");
-    }
-  }
-);
-
 export const addCustomerNoteAction = createAsyncThunk(
   "customers/addNote",
   async ({ id, content }: { id: string; content: string }, { dispatch, rejectWithValue }) => {

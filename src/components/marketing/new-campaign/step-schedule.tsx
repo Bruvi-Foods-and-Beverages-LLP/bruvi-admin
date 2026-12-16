@@ -18,7 +18,7 @@ export function StepSchedule({ draft, onChange, existingCampaigns }: StepSchedul
   const modes: { id: ScheduleMode; title: string; subtitle: string }[] = [
     { id: "now", title: "Send now", subtitle: "As soon as it is approved" },
     { id: "schedule", title: "Schedule", subtitle: "At a set date and time" },
-    { id: "always_on", title: "Always-on", subtitle: "Sends when a customer qualifies" },
+    { id: "always_on", title: "Always-on", subtitle: "Once per customer who qualifies" },
   ];
 
   return (
@@ -55,7 +55,7 @@ export function StepSchedule({ draft, onChange, existingCampaigns }: StepSchedul
             })}
           </div>
 
-          {draft.scheduleMode === "schedule" && (
+          {draft.scheduleMode !== "now" && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="flex flex-col gap-1">
                 <label className="text-label text-[#0f2340]">Start</label>
@@ -106,9 +106,9 @@ export function StepSchedule({ draft, onChange, existingCampaigns }: StepSchedul
               />
             </button>
             <div>
-              <p className="text-label text-[#0f2340]">Quiet hours 9:00 pm – 8:00 am</p>
+              <p className="text-label text-[#0f2340]">Respect quiet hours</p>
               <p className="text-[12px] leading-[16px] font-medium text-[#3f4b5e]">
-                Held messages go at 8:00 am, customer’s local time
+                Pushes wait until the hours set in Settings › Notifications end. A customer’s own quiet hours always apply.
               </p>
             </div>
           </div>

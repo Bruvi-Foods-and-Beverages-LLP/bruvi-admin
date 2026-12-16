@@ -10,24 +10,24 @@ import { CampaignMessageEditor } from "@/components/marketing/detail/campaign-me
 import { CampaignLivePreview } from "@/components/marketing/detail/campaign-live-preview";
 import {
   MarketingApi,
-  type CreateMarketingCampaignPayload,
   type MarketingCampaignDetail,
   type MarketingOptionsResponse,
 } from "@/lib/api/marketing";
 import type { CampaignTableItem } from "@/types/marketing";
 import { ActionStatusModal, type ActionStatusType } from "@/components/feedback/action-status-modal";
 import {
-  GOAL_OPTIONS,
   STEP_ORDER,
   nextStepLabel,
   type NewCampaignDraft,
 } from "@/components/marketing/new-campaign/types";
+import { launchCampaignDraft, saveCampaignDraft } from "@/components/marketing/new-campaign/submit-campaign";
 import { StepGoal } from "@/components/marketing/new-campaign/step-goal";
 import { StepAudience } from "@/components/marketing/new-campaign/step-audience";
 import { StepOffer } from "@/components/marketing/new-campaign/step-offer";
 import { StepSchedule } from "@/components/marketing/new-campaign/step-schedule";
 import { StepReview } from "@/components/marketing/new-campaign/step-review";
 import { ScheduleConfirmModal } from "@/components/marketing/new-campaign/schedule-confirm-modal";
+import { useSendingCampaign } from "@/components/marketing/use-sending-campaign";
 import { CampaignScheduledView } from "@/components/marketing/new-campaign/campaign-scheduled-view";
 
 function createInitialDraft(): NewCampaignDraft {
@@ -45,9 +45,8 @@ function createInitialDraft(): NewCampaignDraft {
     audienceLabel: "All Active Customers",
     audienceCount: 0,
     excludeStaff: true,
-    excludeRecentBuyers: true,
-    excludeActiveCampaigns: true,
-    activeMessageChannel: "push",
+    excludeRecentBuyers: false,
+    excludeActiveCampaigns: false,
     title: "",
     body: "",
     deepLink: "/menu",
@@ -55,12 +54,10 @@ function createInitialDraft(): NewCampaignDraft {
     offerMode: "none",
     couponId: "",
     budget: "",
-    pointsMultiplier: "2x",
     scheduleMode: "now",
     startDate: today,
     startTime: "10:00",
     endDate: "",
-    sendTimeOptimized: true,
     quietHours: true,
     frequencyCapHours: 24,
     notes: "",
@@ -86,11 +83,13 @@ export default function NewCampaignPage() {
     message: string;
   }>({ open: false, status: "idle", title: "", message: "" });
 
+  useSendingCampaign(completedCampaign, setCompletedCampaign);
+
   const loadContext = React.useCallback(async () => {
     const [optsRes, pushRes, tableRes] = await Promise.allSettled([
       MarketingApi.getOptions(),
       MarketingApi.getPushDashboard(),
-      MarketingApi.getTableCampaigns({ page: 1, limit: 10 }),
+      MarketingApi.getCampaigns({ page: 1, limit: 10 }),
     ]);
 
     if (optsRes.status === "fulfilled") {
@@ -108,7 +107,7 @@ export default function NewCampaignPage() {
       setReachableDevices(pushRes.value.reachableDevices ?? 0);
     }
     if (tableRes.status === "fulfilled") {
-      setExistingCampaigns(Array.isArray(tableRes.value) ? tableRes.value : []);
+      setExistingCampaigns(tableRes.value.items);
     }
   }, []);
 
@@ -118,49 +117,6 @@ export default function NewCampaignPage() {
 
   const patchDraft = (patch: Partial<NewCampaignDraft>) =>
     setDraft((prev) => ({ ...prev, ...patch }));
-
-  const buildPayload = (sendNow: boolean): CreateMarketingCampaignPayload => {
-    const goalDef = GOAL_OPTIONS.find((g) => g.id === draft.goal);
-    const scheduledAt =
-      draft.scheduleMode === "schedule" && draft.startDate
-        ? new Date(`${draft.startDate}T${draft.startTime || "10:00"}:00+05:30`).toISOString()
-        : null;
-    const endsAt = draft.endDate
-      ? new Date(`${draft.endDate}T23:59:59+05:30`).toISOString()
-      : null;
-
-    return {
-      name: draft.name.trim() || "Untitled Campaign",
-      segmentId: draft.segmentId === "ALL" ? null : draft.segmentId,
-      audienceLabel: draft.audienceLabel,
-      channels: draft.channels,
-      title: (draft.title || draft.name || "BRUVI Update").trim(),
-      body: (draft.body || draft.name || "Check out what is brewing at BRUVI.").trim(),
-      imageUrl: draft.imageUrl.trim() || null,
-      link: draft.deepLink.trim() || null,
-      goal: goalDef?.backendGoal ?? "engagement",
-      couponId: draft.offerMode !== "none" && draft.couponId ? draft.couponId : null,
-      budget: draft.budget ? Number(draft.budget) : null,
-      colorTheme: goalDef?.colorTheme ?? "matcha",
-      scheduledAt: sendNow ? null : scheduledAt,
-      endsAt,
-      frequencyCapHours: draft.frequencyCapHours,
-      isAlwaysOn: draft.scheduleMode === "always_on",
-      notes: draft.notes.trim() || null,
-      tags: draft.tags,
-      owner: draft.owner,
-      successMetric: draft.successMetric,
-      holdoutPct: draft.holdoutPct,
-      excludeStaff: draft.excludeStaff,
-      excludeRecentBuyers: draft.excludeRecentBuyers,
-      excludeActiveCampaigns: draft.excludeActiveCampaigns,
-      offerMode: draft.offerMode,
-      quietHours: draft.quietHours,
-      sendTimeOptimized: draft.sendTimeOptimized,
-      idempotencyKey: draft.idempotencyKey,
-      sendNow,
-    };
-  };
 
   const handleSaveDraft = async () => {
     if (!draft.name.trim()) {
@@ -174,10 +130,7 @@ export default function NewCampaignPage() {
     }
     setSaving(true);
     try {
-      const payload = buildPayload(false);
-      const saved = draft.id
-        ? await MarketingApi.updateCampaign(draft.id, payload)
-        : await MarketingApi.createCampaign({ ...payload, scheduledAt: null });
+      const saved = await saveCampaignDraft(draft);
       setDraft((prev) => ({ ...prev, id: saved.id, code: saved.code }));
       setStatusModal({
         open: true,
@@ -227,17 +180,7 @@ export default function NewCampaignPage() {
   const handleConfirmLaunch = async () => {
     setSaving(true);
     try {
-      const sendNow = draft.scheduleMode === "now";
-      const payload = buildPayload(sendNow);
-      let result: MarketingCampaignDetail;
-      if (draft.id) {
-        await MarketingApi.updateCampaign(draft.id, payload);
-        result = sendNow
-          ? await MarketingApi.launchCampaign(draft.id)
-          : await MarketingApi.getCampaign(draft.id);
-      } else {
-        result = await MarketingApi.createCampaign(payload);
-      }
+      const result = await launchCampaignDraft(draft);
       setConfirmOpen(false);
       setCompletedCampaign(result);
     } catch (err) {
@@ -301,19 +244,16 @@ export default function NewCampaignPage() {
           <div className="w-full flex flex-col lg:flex-row items-start gap-4">
             <div className="w-full lg:w-[720px] shrink-0">
               <CampaignMessageEditor
-                channel={draft.activeMessageChannel}
-                onChannelChange={(activeMessageChannel) => patchDraft({ activeMessageChannel })}
+                audienceLabel={draft.audienceLabel}
+                audienceCount={draft.audienceCount}
                 title={draft.title}
                 onTitleChange={(title) => patchDraft({ title })}
                 body={draft.body}
                 onBodyChange={(body) => patchDraft({ body })}
                 deepLink={draft.deepLink}
                 onDeepLinkChange={(deepLink) => patchDraft({ deepLink })}
-                imageFileName={draft.imageUrl}
-                onReplaceImage={() => {
-                  const url = prompt("Enter notification image URL:", draft.imageUrl);
-                  if (url !== null) patchDraft({ imageUrl: url });
-                }}
+                imageUrl={draft.imageUrl}
+                onImageUrlChange={(imageUrl) => patchDraft({ imageUrl })}
                 onInsertToken={(token) => patchDraft({ body: `${draft.body} ${token}`.trimStart() })}
               />
             </div>
@@ -322,8 +262,8 @@ export default function NewCampaignPage() {
               <CampaignLivePreview
                 title={draft.title}
                 body={draft.body}
-                imageFileName={draft.imageUrl}
-                sampleCustomerName="Customer"
+                link={draft.deepLink}
+                imageUrl={draft.imageUrl}
               />
             </div>
           </div>

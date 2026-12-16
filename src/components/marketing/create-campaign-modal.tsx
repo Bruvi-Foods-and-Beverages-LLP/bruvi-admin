@@ -24,7 +24,7 @@ const selectCls =
 
 export function CreateCampaignModal() {
   const dispatch = useAppDispatch();
-  const { isCreateCampaignOpen } = useAppSelector((state) => state.marketing);
+  const { isCreateCampaignOpen, createCampaignSegment } = useAppSelector((state) => state.marketing);
 
   const [options, setOptions] = useState<MarketingOptionsResponse | null>(null);
   const [name, setName] = useState("");
@@ -57,6 +57,7 @@ export function CreateCampaignModal() {
   useEffect(() => {
     if (!isCreateCampaignOpen) return;
     setIdempotencyKey(`cmp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+    setSegmentId(createCampaignSegment?.id ?? "ALL");
     let cancelled = false;
     MarketingApi.getOptions()
       .then((res) => {
@@ -68,7 +69,7 @@ export function CreateCampaignModal() {
     return () => {
       cancelled = true;
     };
-  }, [isCreateCampaignOpen]);
+  }, [isCreateCampaignOpen, createCampaignSegment]);
 
   const toggleChannel = (ch: BackendChannel) => {
     setChannels((prev) =>
@@ -80,7 +81,12 @@ export function CreateCampaignModal() {
     );
   };
 
-  const selectedSegment = options?.segments.find((s) => s.id === segmentId);
+  // The targeted segment is offered even before (or without) the options from the server
+  const segments: { id: string; name: string; memberCount?: number }[] = [...(options?.segments ?? [])];
+  if (createCampaignSegment && !segments.some((s) => s.id === createCampaignSegment.id)) {
+    segments.unshift(createCampaignSegment);
+  }
+  const selectedSegment = segments.find((s) => s.id === segmentId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,7 +114,7 @@ export function CreateCampaignModal() {
           couponId: couponId || null,
           channels,
           budget: budget ? Number(budget) : null,
-          frequencyCapHours: Number(frequencyCapHours) || 24,
+          frequencyCapHours: frequencyCapHours === "" ? 24 : Number(frequencyCapHours),
           scheduledAt:
             launchMode === "schedule" && scheduledAt
               ? new Date(scheduledAt).toISOString()
@@ -209,9 +215,9 @@ export function CreateCampaignModal() {
                   className={selectCls}
                 >
                   <option value="ALL">All Active Customers</option>
-                  {(options?.segments ?? []).map((seg) => (
+                  {segments.map((seg) => (
                     <option key={seg.id} value={seg.id}>
-                      {seg.name} ({seg.memberCount.toLocaleString("en-IN")})
+                      {seg.name}{seg.memberCount !== undefined && ` (${seg.memberCount.toLocaleString("en-IN")})`}
                     </option>
                   ))}
                 </select>
@@ -255,8 +261,11 @@ export function CreateCampaignModal() {
                   <button
                     key={ch.id}
                     type="button"
+                    disabled={!ch.live}
+                    title={ch.live ? undefined : "Not set up"}
                     onClick={() => toggleChannel(ch.id)}
                     className={cn(
+                      "disabled:opacity-50 disabled:cursor-not-allowed",
                       "h-10 px-2.5 rounded-[12px] border text-[12px] font-bold flex items-center justify-between transition-colors cursor-pointer",
                       active
                         ? "bg-[#E8F5FD] border-[#1C3A66] text-[#1C3A66]"

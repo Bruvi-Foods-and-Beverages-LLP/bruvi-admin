@@ -1,6 +1,9 @@
 import { apiClient } from "@/lib/api/client";
 import type { Paged } from "@/lib/api/wallet";
 
+/** Roles that may create or change coupons. Others in marketing can only look. */
+export const COUPON_EDIT_ROLES = ["SUPER_ADMIN", "ADMIN", "HQ_OPS"];
+
 export type CouponOfferType = "PERCENT" | "FLAT" | "BOGO" | "FREE_ITEM";
 export type CouponStatus = "ACTIVE" | "SCHEDULED" | "PAUSED" | "EXPIRED" | "EXHAUSTED" | "ARCHIVED";
 export type CouponChannel = "APP" | "KIOSK" | "COUNTER" | "QR";

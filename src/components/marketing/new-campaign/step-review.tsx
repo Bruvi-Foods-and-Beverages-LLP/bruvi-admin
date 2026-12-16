@@ -68,7 +68,7 @@ export function StepReview({ draft, onChange, onJumpToStep, options }: StepRevie
     {
       ok: draft.channels.length > 0,
       label: `Channels selected (${draft.channels.join(", ")})`,
-      sub: "Anti-duplication & frequency cap active",
+      sub: "Each customer gets it once",
     },
     {
       ok: draft.scheduleMode !== "schedule" || !!draft.startDate,
@@ -103,6 +103,14 @@ export function StepReview({ draft, onChange, onJumpToStep, options }: StepRevie
           rows={[
             ["Segment", `${draft.audienceLabel} · ${draft.audienceCount.toLocaleString("en-IN")}`],
             ["Holdout", draft.holdoutPct > 0 ? `${draft.holdoutPct}%` : "None"],
+            [
+              "Left out",
+              [
+                draft.excludeStaff && "Staff",
+                draft.excludeRecentBuyers && "Bought in 7 days",
+                draft.excludeActiveCampaigns && "Other running campaigns",
+              ].filter(Boolean).join(" · ") || "Nobody",
+            ],
             ["Frequency cap", `${draft.frequencyCapHours}h cooldown`],
           ]}
         />
@@ -122,7 +130,7 @@ export function StepReview({ draft, onChange, onJumpToStep, options }: StepRevie
           onJumpToStep={onJumpToStep}
           rows={[
             ["Offer", coupon ? `${coupon.code} · ${coupon.title}` : "No coupon attached"],
-            ["Budget cap", draft.budget ? `₹${Number(draft.budget).toLocaleString("en-IN")}` : "None"],
+            ["Planned budget", draft.budget ? `₹${Number(draft.budget).toLocaleString("en-IN")}` : "None"],
             [
               "Timing",
               draft.scheduleMode === "now"

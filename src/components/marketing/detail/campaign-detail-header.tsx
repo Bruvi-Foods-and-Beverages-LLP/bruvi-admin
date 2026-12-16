@@ -14,6 +14,8 @@ interface CampaignDetailHeaderProps {
   saving?: boolean;
   onSaveDraft?: () => void;
   onContinue?: () => void;
+  /** Replaces the Save draft / Continue buttons. */
+  actions?: React.ReactNode;
 }
 
 /**
@@ -32,6 +34,7 @@ export function CampaignDetailHeader({
   saving = false,
   onSaveDraft,
   onContinue,
+  actions,
 }: CampaignDetailHeaderProps) {
   const router = useRouter();
 
@@ -79,7 +82,7 @@ export function CampaignDetailHeader({
         </div>
 
         {/* Right: Actions (Figma 474:242162, 263x36px) */}
-        <div className="flex items-center gap-2">
+        {actions !== undefined ? actions : <div className="flex items-center gap-2">
           {/* Save Draft */}
           <button
             type="button"
@@ -99,7 +102,7 @@ export function CampaignDetailHeader({
           >
             <span>{primaryLabel}</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* 2. Tabs Row (Figma 474:289154, 1136x37px, gap: 24px) */}

@@ -158,7 +158,7 @@ export function StepAudience({
                 Leave out
               </h2>
               <p className="text-[12px] leading-[16px] font-medium text-[#3f4b5e]">
-                Removed after the segment is counted.
+                Removed when the campaign is sent, so fewer customers than the estimate may get it. Customers who opted out, or got a marketing message in the last hours you set in Schedule, are always left out.
               </p>
             </div>
 
@@ -166,8 +166,8 @@ export function StepAudience({
               {(
                 [
                   ["excludeStaff", "Staff and test accounts"],
-                  ["excludeRecentBuyers", "Customers at daily marketing limit"],
-                  ["excludeActiveCampaigns", `Frequency cap (${draft.frequencyCapHours}h cooldown)`],
+                  ["excludeRecentBuyers", "Customers who bought in the last 7 days"],
+                  ["excludeActiveCampaigns", "Customers reached by another running campaign"],
                 ] as const
               ).map(([key, label]) => {
                 const checked = draft[key];
@@ -209,7 +209,7 @@ export function StepAudience({
                 {estimatedSend.toLocaleString("en-IN")}
               </div>
               <p className="text-[12px] font-medium text-[#3f4b5e] mt-0.5">
-                customers will be sent to
+                customers at most, before the ones left out
               </p>
             </div>
 
@@ -238,12 +238,6 @@ export function StepAudience({
                 <span className="text-[#3f4b5e]">Push · valid token</span>
                 <span className="font-bold text-[#0f2340] tnum">
                   {reachableDevices.toLocaleString("en-IN")}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#3f4b5e]">Reachable by at least one</span>
-                <span className="font-bold text-[#0f2340] tnum">
-                  {estimatedSend.toLocaleString("en-IN")}
                 </span>
               </div>
             </div>

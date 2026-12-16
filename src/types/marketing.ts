@@ -2,7 +2,7 @@ export type MarketingTab = "overview" | "campaigns" | "audiences" | "coupons" | 
 
 export type CampaignStatus = "live" | "scheduled" | "draft" | "completed";
 
-export type CampaignTableStatus = "Live" | "Scheduled" | "Always-on" | "Draft" | "Ended";
+export type CampaignTableStatus = "Live" | "Scheduled" | "Always-on" | "Draft" | "Ended" | "Failed" | "Cancelled";
 
 export type ChannelType = "push" | "in-app" | "whatsapp" | "sms" | "multi";
 
@@ -79,32 +79,20 @@ export interface ChannelPerformance {
   revenueMtd: string;
 }
 
-export interface CampaignListItem {
-  id: string;
-  name: string;
-  channels: ChannelType[];
-  audience: string;
-  audienceCount: number;
-  startDate: string;
-  endDate: string;
-  status: CampaignStatus;
-  budgetSpent: string;
-  budgetTotal: string;
-  conversionRate: string;
-  attributedRevenue: string;
-}
-
 export interface MarketingState {
   activeTab: MarketingTab;
   kpis: MarketingKpi;
   timelineEvents: TimelineEvent[];
   liveCampaigns: LiveCampaign[];
   channelPerformance: ChannelPerformance[];
-  campaignsList: CampaignListItem[];
+  /** Goes up when a campaign is created here, so lists know to reload. */
+  campaignsVersion: number;
   selectedMonth: string;
-  currentDay: number;
+  currentDay: number | null;
   totalDaysInMonth: number;
   isCreateCampaignOpen: boolean;
+  /** Audience preselected in the create form; null for all customers. */
+  createCampaignSegment: { id: string; name: string } | null;
   isLoading: boolean;
   error: string | null;
 }

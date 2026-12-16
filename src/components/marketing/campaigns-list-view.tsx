@@ -1,12 +1,101 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { CampaignTableItem, CampaignTableStatus } from "@/types/marketing";
-import { MarketingApi } from "@/lib/api/marketing";
+import type { CampaignTableItem, CampaignTableStatus } from "@/types/marketing";
+import { MarketingApi, type CampaignsQuery } from "@/lib/api/marketing";
+import { istToday } from "@/lib/utils/ist-today";
+import { downloadCampaignReport } from "./campaign-report";
 import { useAppSelector } from "@/store";
 import { Search, ChevronDown, Calendar, Check } from "lucide-react";
+
+const PAGE_SIZE = 8;
+
+type Option = { label: string; query: CampaignsQuery };
+const ALL: Option = { label: "All", query: {} };
+const ANY_MONTH: Option = { label: "Any month", query: {} };
+
+const STATUSES: Option[] = [
+  ALL,
+  ...(["Live", "Scheduled", "Always-on", "Draft", "Ended", "Failed", "Cancelled"] as const).map((status) => ({ label: status, query: { status } })),
+];
+
+const TYPES: Option[] = [
+  ALL,
+  { label: "Push + In-app", query: { channels: "push,in_app" } },
+  { label: "WhatsApp", query: { channels: "whatsapp" } },
+  { label: "WhatsApp + Push", query: { channels: "whatsapp,push" } },
+  { label: "Push", query: { channels: "push" } },
+  { label: "Coupon", query: { coupon: "true" } },
+  { label: "In-app", query: { channels: "in_app" } },
+  { label: "SMS", query: { channels: "sms" } },
+];
+
+/** From two months ahead to a year back. */
+function monthOptions(): Option[] {
+  const { year, month } = istToday();
+  return [
+    ANY_MONTH,
+    ...Array.from({ length: 15 }, (_, i) => {
+      const date = new Date(Date.UTC(year, month + 1 - i, 1));
+      return {
+        label: date.toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }),
+        query: { month: date.toISOString().slice(0, 7) },
+      };
+    }),
+  ];
+}
+
+/** Toolbar dropdown of the campaign table. */
+function FilterMenu({ text, icon, className, options, selected, onSelect, width }: {
+  text: string;
+  icon: React.ReactNode;
+  className: string;
+  options: Option[];
+  selected: string;
+  onSelect: (option: Option) => void;
+  width: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`h-9 px-3 rounded-[12px] border flex items-center justify-between gap-1.5 shadow-2xs cursor-pointer font-manrope transition-colors ${className}`}
+      >
+        <span className="text-[14px] leading-[20px] font-bold text-[#0f2340]">{text}</span>
+        {icon}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div
+            className={`absolute left-0 top-10 ${width} max-h-80 overflow-y-auto rounded-[12px] border border-[#dce2ea] bg-white p-1 shadow-lg z-50 flex flex-col font-manrope animate-in fade-in zoom-in-95 duration-100`}
+          >
+            {options.map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => {
+                  onSelect(opt);
+                  setOpen(false);
+                }}
+                className={`w-full px-3 py-1.5 text-left text-[14px] rounded-[8px] flex items-center justify-between transition-colors ${
+                  selected === opt.label ? "bg-[#e8f5fd] font-bold text-[#1c3a66]" : "text-[#0f2340] hover:bg-gray-50"
+                }`}
+              >
+                <span>{opt.label}</span>
+                {selected === opt.label && <Check className="w-3.5 h-3.5 text-[#1c3a66]" />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 /**
  * Campaigns List View (Figma Node 474:241757 - A081 All Campaigns Table)
@@ -16,7 +105,7 @@ import { Search, ChevronDown, Calendar, Check } from "lucide-react";
  *   - Status: All dropdown (117x36px, border-[#bcc6d3])
  *   - Type: All dropdown (104x36px, border-[#bcc6d3])
  *   - Audience: All dropdown (135x36px, border-[#bcc6d3])
- *   - Sep – Oct 2026 pill (148x36px, bg-[#e8f5fd] border-[#1c3a66])
+ *   - Month pill (148x36px, bg-[#e8f5fd] border-[#1c3a66])
  *   - Clear filter reset button
  *   - Counter: "8 of 42 campaigns"
  * - Pixel-perfect Flexbox table matching Figma 474:241850 & 474:241859:
@@ -24,143 +113,115 @@ import { Search, ChevronDown, Calendar, Check } from "lucide-react";
  *   - Data rows: 56px (h-14) with px-5 and 16px gap
  *   - Checkbox (20px), Campaign (194px), Type (120px), Audience (160px), Status (96px), Schedule (120px), Sent (80px, right), Conv (80px, right), Revenue (96px, right)
  *   - Status pills: tight w-fit inline-flex px-2 py-0.5 rounded-[12px] left-aligned under Status column
- * - Pagination footer (1134x48px): "1–8 of 42 · sorted by start date", Previous / Next controls
+ * - Pagination footer (1134x48px): "1–8 of 42 · newest first", Previous / Next controls
+ * Search, filters and paging run on the server.
  */
 export function CampaignsListView() {
-  const router = useRouter();
-  const campaignsCount = useAppSelector((state) => state.marketing.campaignsList.length);
+  const campaignsVersion = useAppSelector((state) => state.marketing.campaignsVersion);
   const [items, setItems] = useState<CampaignTableItem[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retries, setRetries] = useState(0);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("All");
-  const [typeFilter, setTypeFilter] = useState<string>("All");
-  const [audienceFilter, setAudienceFilter] = useState<string>("All");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 8;
-
-  const loadCampaigns = useCallback(async () => {
-    setLoading(true);
-    try {
-      const rows = await MarketingApi.getTableCampaigns({ page: 1, limit: 50 });
-      setItems(Array.isArray(rows) ? rows : []);
-    } catch {
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [status, setStatus] = useState(ALL);
+  const [type, setType] = useState(ALL);
+  const [audience, setAudience] = useState(ALL);
+  const [month, setMonth] = useState(ANY_MONTH);
+  const [audiences, setAudiences] = useState<Option[]>([ALL]);
+  const [months] = useState(monthOptions);
+  const [page, setPage] = useState(1);
+  /** Ticked campaigns by id; they stay ticked while paging and filtering. */
+  const [selected, setSelected] = useState<Map<string, CampaignTableItem>>(new Map());
 
   useEffect(() => {
-    void loadCampaigns();
-  }, [loadCampaigns, campaignsCount]);
-
-  const totalCampaignsInCatalog = items.length;
-
-  // Dropdown open states
-  const [isStatusOpen, setIsStatusOpen] = useState(false);
-  const [isTypeOpen, setIsTypeOpen] = useState(false);
-  const [isAudienceOpen, setIsAudienceOpen] = useState(false);
-
-  // Status options matching Figma 474:241757
-  const statusOptions = ["All", "Live", "Scheduled", "Always-on", "Draft", "Ended"];
-
-  // Type options matching Figma 474:241757
-  const typeOptions = [
-    "All",
-    "Push + In-app",
-    "WhatsApp",
-    "WhatsApp + Push",
-    "Push",
-    "Coupon",
-    "In-app",
-    "SMS",
-  ];
-
-  // Audience options matching Figma 474:241757
-  const audienceOptions = [
-    "All",
-    "Matcha lovers",
-    "Lapsed 45 days",
-    "All opted-in",
-    "LAB fans",
-    "Regulars",
-  ];
-
-  // Filtered dataset
-  const filteredItems = useMemo(() => {
-    return items.filter((item) => {
-      // 1. Search Query
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matchesName = item.name.toLowerCase().includes(q);
-        const matchesSub = item.subtitle.toLowerCase().includes(q);
-        const matchesCode = item.code.toLowerCase().includes(q);
-        const matchesAud = item.audience.toLowerCase().includes(q);
-        if (!matchesName && !matchesSub && !matchesCode && !matchesAud) return false;
-      }
-
-      // 2. Status Filter
-      if (statusFilter !== "All" && item.status !== statusFilter) {
-        return false;
-      }
-
-      // 3. Type Filter
-      if (typeFilter !== "All" && !item.type.toLowerCase().includes(typeFilter.toLowerCase())) {
-        return false;
-      }
-
-      // 4. Audience Filter
-      if (audienceFilter !== "All" && !item.audience.toLowerCase().includes(audienceFilter.toLowerCase())) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [items, search, statusFilter, typeFilter, audienceFilter]);
-
-  // Pagination calculation
-  const totalPages = Math.ceil(filteredItems.length / pageSize) || 1;
-  const paginatedItems = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredItems.slice(start, start + pageSize);
-  }, [filteredItems, currentPage, pageSize]);
-
-  // Checkbox handlers
-  const allCurrentSelected =
-    paginatedItems.length > 0 &&
-    paginatedItems.every((item) => selectedIds.includes(item.id));
-
-  const toggleSelectAll = () => {
-    if (allCurrentSelected) {
-      setSelectedIds((prev) =>
-        prev.filter((id) => !paginatedItems.some((item) => item.id === id))
-      );
-    } else {
-      const toAdd = paginatedItems.map((item) => item.id);
-      setSelectedIds((prev) => Array.from(new Set([...prev, ...toAdd])));
-    }
-  };
-
-  const toggleSelectOne = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    let active = true;
+    // Typing waits a moment, so each word is one request
+    const timer = setTimeout(
+      async () => {
+        setLoading(true);
+        try {
+          const res = await MarketingApi.getCampaigns({
+            ...status.query,
+            ...type.query,
+            ...audience.query,
+            ...month.query,
+            ...(search.trim() ? { q: search.trim() } : {}),
+            page,
+            limit: PAGE_SIZE,
+          });
+          if (!active) return;
+          // The last campaign of the last page was deleted meanwhile
+          if (res.items.length === 0 && page > 1) return setPage(1);
+          setItems(res.items);
+          setTotal(res.total);
+          setError(null);
+        } catch (err) {
+          if (active) setError(err instanceof Error ? err.message : "Campaigns could not be loaded.");
+        } finally {
+          if (active) setLoading(false);
+        }
+      },
+      search.trim() ? 300 : 0,
     );
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search, status, type, audience, month, page, campaignsVersion, retries]);
+
+  useEffect(() => {
+    let active = true;
+    MarketingApi.getOptions()
+      .then(({ segments }) => {
+        if (!active) return;
+        setAudiences([
+          ALL,
+          { label: "All customers", query: { segment: "ALL" } },
+          ...segments.map((s) => ({ label: s.name, query: { segment: s.id } })),
+        ]);
+      })
+      // Without the list the other filters still work
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const filtered = !!search.trim() || status !== ALL || type !== ALL || audience !== ALL || month !== ANY_MONTH;
+
+  /** Any new filter starts at the first page. */
+  const filterBy = (set: (option: Option) => void) => (option: Option) => {
+    set(option);
+    setPage(1);
   };
 
-  // Clear all filters handler
+  const allCurrentSelected = items.length > 0 && items.every((item) => selected.has(item.id));
+
+  const toggle = (rows: CampaignTableItem[], on: boolean) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      for (const row of rows) {
+        if (on) next.set(row.id, row);
+        else next.delete(row.id);
+      }
+      return next;
+    });
+
   const handleClearFilters = () => {
     setSearch("");
-    setStatusFilter("All");
-    setTypeFilter("All");
-    setAudienceFilter("All");
-    setCurrentPage(1);
+    setStatus(ALL);
+    setType(ALL);
+    setAudience(ALL);
+    setMonth(ANY_MONTH);
+    setPage(1);
   };
 
   // Exact Status Badge adhering strictly to Figma tokens (474:241868, 474:273717, 474:241924, 474:241938, 474:241952)
   // Left-aligned, compact w-fit inline-flex, exact px-2, 24px height, 12px rounded
-  const renderStatusBadge = (status: CampaignTableStatus) => {
-    switch (status) {
+  const renderStatusBadge = (value: CampaignTableStatus) => {
+    switch (value) {
       case "Live":
         return (
           <span className="w-fit inline-flex items-center justify-center h-6 px-2 rounded-[12px] bg-[#dcfce7] text-[12px] leading-[16px] font-bold text-[#15803d] font-manrope">
@@ -185,11 +246,17 @@ export function CampaignsListView() {
             Draft
           </span>
         );
+      case "Failed":
+        return (
+          <span className="w-fit inline-flex items-center justify-center h-6 px-2 rounded-[12px] bg-[#fce8e6] text-[12px] leading-[16px] font-bold text-[#c0352b] font-manrope">
+            Failed
+          </span>
+        );
       case "Ended":
       default:
         return (
           <span className="w-fit inline-flex items-center justify-center h-6 px-2 rounded-[12px] bg-[#f5f7fa] text-[12px] leading-[16px] font-bold text-[#55647a] font-manrope">
-            Ended
+            {value}
           </span>
         );
     }
@@ -203,7 +270,7 @@ export function CampaignsListView() {
         - Status: All dropdown (117px x 36px)
         - Type: All dropdown (104px x 36px)
         - Audience: All dropdown (135px x 36px)
-        - Sep – Oct 2026 selected pill (148px x 36px)
+        - Month pill (148px x 36px)
         - Clear button (53px)
         - Spacer (flex-1)
         - Counter: "8 of 42 campaigns"
@@ -217,161 +284,43 @@ export function CampaignsListView() {
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setCurrentPage(1);
+              setPage(1);
             }}
             placeholder="Search campaigns"
             className="w-full h-full pl-9 pr-3 rounded-[12px] border border-[#7f8ca0] bg-white text-[14px] leading-[20px] text-[#0f2340] placeholder:text-[#55647a] focus:outline-none focus:border-[#1c3a66] shadow-2xs font-manrope transition-colors"
           />
         </div>
 
-        {/* Status Dropdown Filter (Figma 474:241807, 117x36px) */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setIsStatusOpen(!isStatusOpen);
-              setIsTypeOpen(false);
-              setIsAudienceOpen(false);
-            }}
-            className="h-9 px-3 rounded-[12px] border border-[#bcc6d3] bg-white hover:bg-gray-50 flex items-center justify-between gap-1 shadow-2xs cursor-pointer font-manrope transition-colors"
-          >
-            <span className="text-[14px] leading-[20px] font-bold text-[#0f2340]">
-              Status: {statusFilter}
-            </span>
-            <ChevronDown className="w-4 h-4 text-[#55647a]" />
-          </button>
+        {/* Status, Type and Audience filters (Figma 474:241807, 474:241810, 474:241813) */}
+        {(
+          [
+            ["Status", STATUSES, status, setStatus, "w-44"],
+            ["Type", TYPES, type, setType, "w-48"],
+            ["Audience", audiences, audience, setAudience, "w-52"],
+          ] as const
+        ).map(([name, options, current, set, width]) => (
+          <FilterMenu
+            key={name}
+            text={`${name}: ${current.label}`}
+            icon={<ChevronDown className="w-4 h-4 text-[#55647a]" />}
+            className="border-[#bcc6d3] bg-white hover:bg-gray-50"
+            options={options as Option[]}
+            selected={current.label}
+            onSelect={filterBy(set)}
+            width={width}
+          />
+        ))}
 
-          {isStatusOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setIsStatusOpen(false)}
-              />
-              <div className="absolute left-0 top-10 w-44 rounded-[12px] border border-[#dce2ea] bg-white p-1 shadow-lg z-50 flex flex-col font-manrope animate-in fade-in zoom-in-95 duration-100">
-                {statusOptions.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      setStatusFilter(opt);
-                      setIsStatusOpen(false);
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full px-3 py-1.5 text-left text-[14px] rounded-[8px] flex items-center justify-between transition-colors ${statusFilter === opt
-                        ? "bg-[#e8f5fd] font-bold text-[#1c3a66]"
-                        : "text-[#0f2340] hover:bg-gray-50"
-                      }`}
-                  >
-                    <span>{opt}</span>
-                    {statusFilter === opt && <Check className="w-3.5 h-3.5 text-[#1c3a66]" />}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Type Dropdown Filter (Figma 474:241810, 104x36px) */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setIsTypeOpen(!isTypeOpen);
-              setIsStatusOpen(false);
-              setIsAudienceOpen(false);
-            }}
-            className="h-9 px-3 rounded-[12px] border border-[#bcc6d3] bg-white hover:bg-gray-50 flex items-center justify-between gap-1 shadow-2xs cursor-pointer font-manrope transition-colors"
-          >
-            <span className="text-[14px] leading-[20px] font-bold text-[#0f2340]">
-              Type: {typeFilter}
-            </span>
-            <ChevronDown className="w-4 h-4 text-[#55647a]" />
-          </button>
-
-          {isTypeOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setIsTypeOpen(false)}
-              />
-              <div className="absolute left-0 top-10 w-48 rounded-[12px] border border-[#dce2ea] bg-white p-1 shadow-lg z-50 flex flex-col font-manrope animate-in fade-in zoom-in-95 duration-100">
-                {typeOptions.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      setTypeFilter(opt);
-                      setIsTypeOpen(false);
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full px-3 py-1.5 text-left text-[14px] rounded-[8px] flex items-center justify-between transition-colors ${typeFilter === opt
-                        ? "bg-[#e8f5fd] font-bold text-[#1c3a66]"
-                        : "text-[#0f2340] hover:bg-gray-50"
-                      }`}
-                  >
-                    <span>{opt}</span>
-                    {typeFilter === opt && <Check className="w-3.5 h-3.5 text-[#1c3a66]" />}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Audience Dropdown Filter (Figma 474:241813, 135x36px) */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setIsAudienceOpen(!isAudienceOpen);
-              setIsStatusOpen(false);
-              setIsTypeOpen(false);
-            }}
-            className="h-9 px-3 rounded-[12px] border border-[#bcc6d3] bg-white hover:bg-gray-50 flex items-center justify-between gap-1 shadow-2xs cursor-pointer font-manrope transition-colors"
-          >
-            <span className="text-[14px] leading-[20px] font-bold text-[#0f2340]">
-              Audience: {audienceFilter}
-            </span>
-            <ChevronDown className="w-4 h-4 text-[#55647a]" />
-          </button>
-
-          {isAudienceOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setIsAudienceOpen(false)}
-              />
-              <div className="absolute left-0 top-10 w-52 rounded-[12px] border border-[#dce2ea] bg-white p-1 shadow-lg z-50 flex flex-col font-manrope animate-in fade-in zoom-in-95 duration-100">
-                {audienceOptions.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      setAudienceFilter(opt);
-                      setIsAudienceOpen(false);
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full px-3 py-1.5 text-left text-[14px] rounded-[8px] flex items-center justify-between transition-colors ${audienceFilter === opt
-                        ? "bg-[#e8f5fd] font-bold text-[#1c3a66]"
-                        : "text-[#0f2340] hover:bg-gray-50"
-                      }`}
-                  >
-                    <span>{opt}</span>
-                    {audienceFilter === opt && <Check className="w-3.5 h-3.5 text-[#1c3a66]" />}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Selected Date Range Pill (Figma 474:241845, 148x36px) */}
-        <div className="h-9 px-3 rounded-[12px] bg-[#e8f5fd] border border-[#1c3a66] flex items-center gap-1.5 shadow-2xs">
-          <span className="text-[14px] leading-[20px] font-bold text-[#0f2340] font-manrope">
-            Sep – Oct 2026
-          </span>
-          <Calendar className="w-4 h-4 text-[#1c3a66]" />
-        </div>
+        {/* Month pill (Figma 474:241845, 148x36px): campaigns that run or start in it */}
+        <FilterMenu
+          text={month.label}
+          icon={<Calendar className="w-4 h-4 text-[#1c3a66]" />}
+          className="bg-[#e8f5fd] border-[#1c3a66]"
+          options={months}
+          selected={month.label}
+          onSelect={filterBy(setMonth)}
+          width="w-44"
+        />
 
         {/* Clear Filters Button (Figma 474:241847, 53px) */}
         <button
@@ -383,9 +332,18 @@ export function CampaignsListView() {
         </button>
 
         {/* Right-aligned Counter: "8 of 42 campaigns" (Figma 474:241848) */}
-        <div className="ml-auto text-right">
+        <div className="ml-auto flex items-center gap-3 text-right">
+          {selected.size > 0 && (
+            <button
+              type="button"
+              onClick={() => downloadCampaignReport([...selected.values()])}
+              className="text-[14px] leading-[20px] font-bold text-[#1c3a66] hover:underline cursor-pointer font-manrope"
+            >
+              Export {selected.size} selected
+            </button>
+          )}
           <span className="text-[14px] leading-[20px] font-normal text-[#3f4b5e] font-manrope">
-            {paginatedItems.length} of {totalCampaignsInCatalog} campaigns
+            {items.length} of {total} campaigns
           </span>
         </div>
       </div>
@@ -412,7 +370,7 @@ export function CampaignsListView() {
               <div className="w-5 shrink-0 flex items-center justify-center">
                 <button
                   type="button"
-                  onClick={toggleSelectAll}
+                  onClick={() => toggle(items, !allCurrentSelected)}
                   aria-label="Select all campaigns"
                   className={`w-5 h-5 rounded-[4px] border flex items-center justify-center transition-colors cursor-pointer ${allCurrentSelected
                       ? "bg-[#1c3a66] border-[#1c3a66] text-white"
@@ -466,34 +424,34 @@ export function CampaignsListView() {
 
             {/* Table Data Rows (Figma 474:241859, 1134x56px each, gap: 16px, px-5) */}
             <div className="divide-y divide-[#dce2ea]">
-              {paginatedItems.length === 0 ? (
+              {error || items.length === 0 ? (
                 <div className="py-12 text-center space-y-1">
                   <p className="text-[14px] text-[#0f2340] font-manrope font-bold">
-                    {items.length === 0 ? "No data record" : "No matching campaigns"}
+                    {error ? "Campaigns could not be loaded" : loading ? "Loading campaigns…" : filtered ? "No matching campaigns" : "No campaigns yet"}
                   </p>
-                  <p className="text-[13px] text-[#55647a] font-manrope font-medium">
-                    {items.length === 0
-                      ? "No campaigns have been created yet."
-                      : "No campaigns match the selected filters."}
-                  </p>
-                  {items.length > 0 && (
+                  {(error || !loading) && (
+                    <p className="text-[13px] text-[#55647a] font-manrope font-medium">
+                      {error ?? (filtered ? "No campaigns match the selected filters." : "Create the first one with New campaign.")}
+                    </p>
+                  )}
+                  {(error || (filtered && !loading)) && (
                     <button
                       type="button"
-                      onClick={handleClearFilters}
+                      onClick={error ? () => setRetries((n) => n + 1) : handleClearFilters}
                       className="mt-2 text-[14px] font-bold text-[#1c3a66] hover:underline cursor-pointer font-manrope"
                     >
-                      Clear filters
+                      {error ? "Retry" : "Clear filters"}
                     </button>
                   )}
                 </div>
               ) : (
-                paginatedItems.map((item) => {
-                  const isSelected = selectedIds.includes(item.id);
+                items.map((item) => {
+                  const isSelected = selected.has(item.id);
 
                   return (
                     <div
                       key={item.id}
-                      onClick={() => toggleSelectOne(item.id)}
+                      onClick={() => toggle([item], !isSelected)}
                       className={`w-full h-14 px-5 flex items-center gap-4 transition-colors cursor-pointer select-none ${isSelected ? "bg-[#e8f5fd]/40" : "hover:bg-[#f9fafb]"
                         }`}
                     >
@@ -504,7 +462,7 @@ export function CampaignsListView() {
                       >
                         <button
                           type="button"
-                          onClick={() => toggleSelectOne(item.id)}
+                          onClick={() => toggle([item], !isSelected)}
                           aria-label={`Select campaign ${item.name}`}
                           className={`w-5 h-5 rounded-[4px] border flex items-center justify-center transition-colors cursor-pointer ${isSelected
                               ? "bg-[#1c3a66] border-[#1c3a66] text-white"
@@ -588,27 +546,24 @@ export function CampaignsListView() {
 
         {/* 
           3. Pagination Footer Row (Figma 474:241973, 1134x48px)
-          - Left: "1–8 of 42 · sorted by start date"
+          - Left: "1–8 of 42 · newest first"
           - Right: "Previous" (32px h) and "Next" (32px h) buttons
         */}
         <div className="w-full h-12 px-5 border-t border-[#dce2ea] flex items-center justify-between bg-white select-none">
           {/* Summary Text */}
           <span className="text-[14px] leading-[20px] font-normal text-[#3f4b5e] font-manrope">
-            {filteredItems.length === 0
+            {total === 0
               ? "0 campaigns"
-              : `${(currentPage - 1) * pageSize + 1}–${Math.min(
-                currentPage * pageSize,
-                filteredItems.length
-              )} of ${totalCampaignsInCatalog} · sorted by start date`}
+              : `${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + items.length} of ${total} · newest first`}
           </span>
 
           {/* Previous / Next Controls */}
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={currentPage <= 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className={`h-8 px-3.5 rounded-[12px] border text-[14px] leading-[20px] font-bold font-manrope transition-colors ${currentPage <= 1
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className={`h-8 px-3.5 rounded-[12px] border text-[14px] leading-[20px] font-bold font-manrope transition-colors ${page <= 1
                   ? "border-[#dce2ea] text-[#7f8ca0] cursor-not-allowed bg-transparent"
                   : "border-[#bcc6d3] text-[#0f2340] hover:bg-gray-50 cursor-pointer bg-white"
                 }`}
@@ -618,9 +573,9 @@ export function CampaignsListView() {
 
             <button
               type="button"
-              disabled={currentPage >= totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className={`h-8 px-3.5 rounded-[12px] border text-[14px] leading-[20px] font-bold font-manrope transition-colors ${currentPage >= totalPages
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className={`h-8 px-3.5 rounded-[12px] border text-[14px] leading-[20px] font-bold font-manrope transition-colors ${page >= totalPages
                   ? "border-[#dce2ea] text-[#7f8ca0] cursor-not-allowed bg-transparent"
                   : "border-[#bcc6d3] text-[#0f2340] hover:bg-gray-50 cursor-pointer bg-white"
                 }`}

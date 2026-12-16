@@ -4,14 +4,15 @@ import type {
   TimelineEvent,
   LiveCampaign,
   ChannelPerformance,
-  CampaignListItem,
   CampaignTableItem,
+  CampaignTableStatus,
 } from "@/types/marketing";
 
 export interface MarketingOverviewResponse {
   kpis: MarketingKpi;
   selectedMonth: string;
-  currentDay: number;
+  /** Null when another month than the current one is shown. */
+  currentDay: number | null;
   totalDaysInMonth: number;
   timelineEvents: TimelineEvent[];
   liveCampaigns: LiveCampaign[];
@@ -52,7 +53,9 @@ export interface MarketingCampaignDetail {
   imageUrl: string | null;
   link: string | null;
   status: "DRAFT" | "SCHEDULED" | "SENDING" | "SENT" | "CANCELLED" | "FAILED";
-  tableStatus: "Live" | "Scheduled" | "Always-on" | "Draft" | "Ended";
+  tableStatus: CampaignTableStatus;
+  /** Why it did not go out; only for FAILED campaigns. */
+  failureReason?: string | null;
   goal: string;
   couponId: string | null;
   budget: number | null;
@@ -68,14 +71,13 @@ export interface MarketingCampaignDetail {
   owner?: string;
   successMetric?: string;
   holdoutPct?: number;
-  offerMode?: "none" | "coupon" | "bonus" | "points";
+  offerMode?: "none" | "coupon";
   metrics: {
     targeted: number;
     sent: number;
     opened: number;
     converted: number;
     revenuePaise: number;
-    skipped: number;
   };
   createdAt: string;
   updatedAt: string;
@@ -106,9 +108,8 @@ export interface CreateMarketingCampaignPayload {
   excludeStaff?: boolean;
   excludeRecentBuyers?: boolean;
   excludeActiveCampaigns?: boolean;
-  offerMode?: "none" | "coupon" | "bonus" | "points";
+  offerMode?: "none" | "coupon";
   quietHours?: boolean;
-  sendTimeOptimized?: boolean;
   idempotencyKey?: string | null;
   sendNow?: boolean;
 }
@@ -148,53 +149,28 @@ export interface PushDispatchPayload {
   idempotencyKey?: string | null;
 }
 
-export function getDynamicDateContext() {
-  const now = new Date();
-  const currentDay = now.getDate();
-  const currentYear = now.getFullYear();
-  const monthNames = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-  ];
-  const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const monthShortNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-  const currentMonthIndex = now.getMonth();
-  const currentMonthLong = monthNames[currentMonthIndex];
-  const currentMonthShort = monthShortNames[currentMonthIndex];
-  const currentWeekday = weekdayNames[now.getDay()];
-  const selectedMonth = `${currentMonthLong} ${currentYear}`;
-  const totalDaysInMonth = new Date(currentYear, currentMonthIndex + 1, 0).getDate();
-
-  return {
-    now,
-    currentDay,
-    currentYear,
-    currentMonthIndex,
-    currentMonthLong,
-    currentMonthShort,
-    currentWeekday,
-    selectedMonth,
-    totalDaysInMonth,
-  };
+export interface CampaignsQuery {
+  q?: string;
+  status?: CampaignTableStatus;
+  /** Comma-separated; campaigns that use all of them. */
+  channels?: string;
+  coupon?: "true";
+  segment?: string;
+  /** YYYY-MM */
+  month?: string;
+  page?: number;
+  limit?: number;
 }
 
 export const MarketingApi = {
-  getOverview: (month?: string) =>
-    apiClient.get<MarketingOverviewResponse>("/admin/marketing/overview", {
-      params: month ? { month } : undefined,
-    }),
+  getOverview: () => apiClient.get<MarketingOverviewResponse>("/admin/marketing/overview"),
 
   getOptions: () => apiClient.get<MarketingOptionsResponse>("/admin/marketing/options"),
 
-  getCampaigns: (params?: { q?: string; status?: string; page?: number; limit?: number }) =>
-    apiClient.get<{ items: CampaignListItem[]; total: number; page: number; limit: number; totalPages: number }>(
-      "/admin/marketing/campaigns",
-      { params },
-    ),
-
-  getTableCampaigns: (params?: { q?: string; status?: string; page?: number; limit?: number }) =>
-    apiClient.get<CampaignTableItem[]>("/admin/marketing/table-campaigns", { params }),
+  getCampaigns: (params?: CampaignsQuery) =>
+    apiClient.get<{ items: CampaignTableItem[]; total: number; page: number; limit: number }>("/admin/marketing/campaigns", {
+      params: params && { ...params },
+    }),
 
   getCampaign: (id: string) =>
     apiClient.get<MarketingCampaignDetail>(`/admin/marketing/campaigns/${encodeURIComponent(id)}`),
@@ -205,14 +181,15 @@ export const MarketingApi = {
   updateCampaign: (id: string, payload: Partial<CreateMarketingCampaignPayload>) =>
     apiClient.patch<MarketingCampaignDetail>(`/admin/marketing/campaigns/${encodeURIComponent(id)}`, payload),
 
-  launchCampaign: (id: string) =>
-    apiClient.post<MarketingCampaignDetail>(`/admin/marketing/campaigns/${encodeURIComponent(id)}/launch`, {}),
-
   cancelCampaign: (id: string) =>
     apiClient.post<MarketingCampaignDetail>(`/admin/marketing/campaigns/${encodeURIComponent(id)}/cancel`, {}),
 
   deleteCampaign: (id: string) =>
     apiClient.delete<{ success: boolean }>(`/admin/marketing/campaigns/${encodeURIComponent(id)}`),
+
+  /** Sends the message to the signed-in admin's own phone. */
+  sendTest: (payload: { title: string; body: string; link: string | null; imageUrl: string | null }) =>
+    apiClient.post<{ devices: number }>("/admin/marketing/test", payload),
 
   getPushDashboard: () => apiClient.get<PushDashboardResponse>("/admin/marketing/push"),
 
