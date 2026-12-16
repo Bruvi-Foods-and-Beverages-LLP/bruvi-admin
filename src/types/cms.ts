@@ -10,7 +10,25 @@ export type CmsSectionType =
   | "promo_banner"
   | "sub_banner"
   | "lab_preview"
-  | "popular_products";
+  | "popular_products"
+  | "custom_banner"
+  | "custom_category_grid"
+  | "custom_product_carousel"
+  | "custom_product_grid"
+  | "custom_offers"
+  | "custom_price_band";
+
+export interface CmsCustomOfferItem {
+  id: string;
+  imageUrl: string | null;
+  title?: string;
+  subtitle?: string;
+  badge?: string;
+  ctaLabel?: string;
+  targetType?: CmsBannerTargetType;
+  targetId?: string | null;
+  targetRoute: string;
+}
 
 export interface CmsSection {
   id: string;
@@ -18,6 +36,7 @@ export interface CmsSection {
   label: string;
   description: string;
   enabled: boolean;
+  isSystem?: boolean;
   displayOrder?: number;
   /** Optional reference id when section maps to a specific banner slot */
   bannerId?: string | null;
@@ -45,7 +64,9 @@ export type CmsBannerTargetType =
   | "category"
   | "lab"
   | "rewards"
-  | "custom";
+  | "cart"
+  | "custom"
+  | "none";
 
 export interface CmsCityOption {
   id: string;

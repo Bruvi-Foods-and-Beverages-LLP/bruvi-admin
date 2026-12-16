@@ -668,6 +668,547 @@ export function MobileHomePreview({
           </div>,
         );
 
+      case "custom_banner": {
+        const cfg = (section.config ?? {}) as Record<string, unknown>;
+        const cityIds = Array.isArray(cfg.cityIds) ? (cfg.cityIds as string[]) : [];
+        if (cityIds.length > 0 && controls.cityId && !cityIds.includes(controls.cityId)) {
+          return null;
+        }
+        const slides = Array.isArray(cfg.items)
+          ? (cfg.items as Array<{
+              id: string;
+              imageUrl?: string | null;
+              title?: string;
+              subtitle?: string;
+              badge?: string;
+              ctaLabel?: string;
+            }>)
+          : [];
+        const firstSlide = slides[0];
+        const imageUrl =
+          firstSlide?.imageUrl ??
+          (typeof cfg.imageUrl === "string" ? cfg.imageUrl : "");
+        const title =
+          firstSlide?.title ||
+          (typeof cfg.title === "string" && cfg.title.trim()
+            ? cfg.title.trim()
+            : section.label);
+        const aspectCls =
+          cfg.aspectRatio === "18:5"
+            ? "aspect-[18/5]"
+            : cfg.aspectRatio === "4:3"
+              ? "aspect-[4/3]"
+              : cfg.aspectRatio === "1:1"
+                ? "aspect-square"
+                : cfg.aspectRatio === "2:1"
+                  ? "aspect-[2/1]"
+                  : "aspect-[16/9]";
+        const showOverlay = cfg.showOverlayText === true;
+
+        return wrapSelectable(
+          <div className={cn("w-full rounded-[14px] overflow-hidden bg-[#E8F5FD] relative", aspectCls)}>
+            {imageUrl ? (
+              <img src={imageUrl} alt={title} className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-[#1C3A66] border border-dashed border-[#A9D8F3] rounded-[14px]">
+                <BruviIcon name="monitor" size={20} />
+                <span className="text-[12px] font-bold">
+                  {title} ({String(cfg.aspectRatio ?? "16:9")})
+                </span>
+              </div>
+            )}
+            {showOverlay && (firstSlide?.badge || firstSlide?.title || firstSlide?.ctaLabel) && (
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0F2340]/80 via-[#0F2340]/20 to-transparent p-3.5 flex flex-col justify-end text-white">
+                {firstSlide?.badge && (
+                  <span className="self-start rounded-[4px] bg-[#A9D8F3] text-[#0F2340] px-1.5 py-0.5 font-serif text-[10px] uppercase tracking-[1.2px] mb-1">
+                    {firstSlide.badge}
+                  </span>
+                )}
+                {firstSlide?.title && (
+                  <p className="font-sans font-extrabold text-[15px] leading-[20px] truncate">
+                    {firstSlide.title}
+                  </p>
+                )}
+                {firstSlide?.subtitle && (
+                  <p className="font-sans text-[12px] text-white/85 truncate">
+                    {firstSlide.subtitle}
+                  </p>
+                )}
+              </div>
+            )}
+            {slides.length > 1 && (
+              <div className="absolute bottom-2.5 left-3 flex items-center gap-1">
+                {slides.map((s, idx) => (
+                  <span
+                    key={s.id}
+                    className={cn(
+                      "h-1.5 rounded-full transition-all",
+                      idx === 0 ? "w-4 bg-white" : "w-1.5 bg-white/50",
+                    )}
+                  />
+                ))}
+              </div>
+            )}
+          </div>,
+        );
+      }
+
+      case "custom_category_grid": {
+        const cfg = (section.config ?? {}) as Record<string, unknown>;
+        const cityIds = Array.isArray(cfg.cityIds) ? (cfg.cityIds as string[]) : [];
+        if (cityIds.length > 0 && controls.cityId && !cityIds.includes(controls.cityId)) {
+          return null;
+        }
+        const catIds = Array.isArray(cfg.categoryIds) ? (cfg.categoryIds as string[]) : [];
+        const cats =
+          catIds.length > 0
+            ? catIds
+                .map((id) => state.categories.find((c) => c.id === id))
+                .filter((c): c is NonNullable<typeof c> => Boolean(c))
+            : state.categories.filter((c) => c.enabled);
+        const showHeader = cfg.showHeader !== false;
+        const title =
+          typeof cfg.title === "string" && cfg.title.trim()
+            ? cfg.title.trim()
+            : section.label;
+        const subtitle = typeof cfg.subtitle === "string" ? cfg.subtitle.trim() : "";
+        const showCta = cfg.showCta !== false;
+        const ctaLabel =
+          typeof cfg.ctaLabel === "string" && cfg.ctaLabel.trim()
+            ? cfg.ctaLabel.trim()
+            : "";
+        const isGrid = cfg.layout !== "carousel";
+        const cols = cfg.columns === 4 ? "grid-cols-4" : "grid-cols-3";
+        const showLabels = cfg.showLabels !== false;
+        const surfaceBg =
+          cfg.surfaceStyle === "warm"
+            ? "#F7F2E8"
+            : cfg.surfaceStyle === "brand"
+              ? "#E8F5FD"
+              : cfg.surfaceStyle === "navy"
+                ? "#0F2340"
+                : undefined;
+        const headingColor = cfg.surfaceStyle === "navy" ? "#FFFFFF" : palette.text;
+
+        return wrapSelectable(
+          <div
+            className={cn(surfaceBg && "rounded-[14px] p-3.5")}
+            style={surfaceBg ? { backgroundColor: surfaceBg } : undefined}
+          >
+            {showHeader && (
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3
+                    className="font-sans font-extrabold text-[20px] leading-[28px] tracking-[-0.3px] truncate"
+                    style={{ color: headingColor }}
+                  >
+                    {title}
+                  </h3>
+                  {subtitle && (
+                    <p
+                      className="text-[12px] truncate"
+                      style={{ color: cfg.surfaceStyle === "navy" ? "#CDE9F9" : palette.textMuted }}
+                    >
+                      {subtitle}
+                    </p>
+                  )}
+                </div>
+                {showCta && ctaLabel && (
+                  <span
+                    className="font-sans font-bold text-[14px] leading-[20px] shrink-0"
+                    style={{ color: cfg.surfaceStyle === "navy" ? "#A9D8F3" : palette.primary }}
+                  >
+                    {ctaLabel}
+                  </span>
+                )}
+              </div>
+            )}
+            {cats.length === 0 ? (
+              <div className="mt-3 rounded-[12px] border border-dashed border-border p-4 text-center text-[12px] text-text-muted">
+                No categories selected
+              </div>
+            ) : (
+              <div
+                className={
+                  isGrid
+                    ? cn("mt-3 grid gap-2.5", cols)
+                    : "mt-3 flex gap-2.5 overflow-x-auto pb-1 no-scrollbar"
+                }
+              >
+                {cats.map((cat) => (
+                  <div
+                    key={cat.id}
+                    className={cn(
+                      "flex flex-col items-center",
+                      !isGrid && "w-[78px] shrink-0",
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "w-full rounded-[12px] flex items-center justify-center",
+                        isGrid && !showLabels ? "aspect-square" : "h-[72px]",
+                      )}
+                      style={{
+                        backgroundColor: isDark
+                          ? "#26211B"
+                          : cat.surfaceColor || "#F5F7FA",
+                      }}
+                    >
+                      <BruviIcon
+                        name={cat.icon}
+                        size={28}
+                        style={{ color: isDark ? "#A9D8F3" : cat.iconColor || "#0F2340" }}
+                      />
+                    </div>
+                    {showLabels && (
+                      <span
+                        className="mt-2 font-sans font-bold text-[12px] leading-[16px] truncate max-w-full text-center"
+                        style={{ color: headingColor }}
+                      >
+                        {cat.name}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>,
+        );
+      }
+
+      case "custom_product_carousel":
+      case "custom_product_grid":
+      case "custom_price_band": {
+        const cfg = (section.config ?? {}) as Record<string, unknown>;
+        const cityIds = Array.isArray(cfg.cityIds) ? (cfg.cityIds as string[]) : [];
+        if (cityIds.length > 0 && controls.cityId && !cityIds.includes(controls.cityId)) {
+          return null;
+        }
+        const showHeader = cfg.showHeader !== false;
+        const title =
+          typeof cfg.title === "string" && cfg.title.trim()
+            ? cfg.title.trim()
+            : section.label;
+        const subtitle = typeof cfg.subtitle === "string" ? cfg.subtitle.trim() : "";
+        const showCta = cfg.showCta !== false;
+        const ctaLabel =
+          typeof cfg.ctaLabel === "string" && cfg.ctaLabel.trim()
+            ? cfg.ctaLabel.trim()
+            : "See all";
+        const showPrice = cfg.showPrice !== false;
+        const showAddButton = cfg.showAddButton !== false;
+        const showBadge = cfg.showBadge !== false;
+        const showCategory = cfg.showCategory !== false;
+        const surfaceBg =
+          cfg.surfaceStyle === "warm"
+            ? "#F7F2E8"
+            : cfg.surfaceStyle === "brand"
+              ? "#E8F5FD"
+              : cfg.surfaceStyle === "navy"
+                ? "#0F2340"
+                : undefined;
+        const headingColor = cfg.surfaceStyle === "navy" ? "#FFFFFF" : palette.text;
+        const mutedColor = cfg.surfaceStyle === "navy" ? "#CDE9F9" : palette.textMuted;
+
+        let items: typeof visibleProducts = [];
+        const sortBy = typeof cfg.sortBy === "string" ? cfg.sortBy : "manual";
+        const applyPreviewSort = (list: typeof visibleProducts) => {
+          if (sortBy === "price_asc") {
+            return [...list].sort((a, b) => a.pricePaise - b.pricePaise);
+          }
+          if (sortBy === "price_desc") {
+            return [...list].sort((a, b) => b.pricePaise - a.pricePaise);
+          }
+          if (
+            sortBy === "popular" ||
+            sortBy === "today_popular" ||
+            sortBy === "most_purchased"
+          ) {
+            return [...list].sort(
+              (a, b) =>
+                Number(b.pinned) - Number(a.pinned) || b.pricePaise - a.pricePaise,
+            );
+          }
+          return list;
+        };
+
+        if (section.type === "custom_price_band") {
+          const maxPrice = Number(cfg.maxPriceRupees ?? 149);
+          const catId = typeof cfg.categoryId === "string" ? cfg.categoryId : "";
+          const catName = catId
+            ? state.categories.find((c) => c.id === catId)?.name.toLowerCase()
+            : "";
+          const limit = typeof cfg.limit === "number" ? cfg.limit : 12;
+          items = state.popularProducts.filter(
+            (p) =>
+              p.available &&
+              p.pricePaise <= maxPrice * 100 &&
+              (!catName || p.category.toLowerCase() === catName),
+          );
+          items = applyPreviewSort(items).slice(0, limit);
+        } else if (cfg.selectAll === true) {
+          items = applyPreviewSort(
+            state.popularProducts.filter((p) => p.available),
+          );
+        } else {
+          const ids = Array.isArray(cfg.productIds) ? (cfg.productIds as string[]) : [];
+          const picked =
+            ids.length > 0
+              ? ids
+                  .map((id) => state.popularProducts.find((p) => p.id === id))
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p))
+              : [];
+          items = applyPreviewSort(picked);
+        }
+
+        const isGrid =
+          section.type === "custom_product_grid" ||
+          (section.type === "custom_price_band" && cfg.layout === "grid");
+        const gridCols = cfg.columns === 3 ? "grid-cols-3" : "grid-cols-2";
+
+        return wrapSelectable(
+          <div
+            className={cn(surfaceBg && "rounded-[14px] p-3.5")}
+            style={surfaceBg ? { backgroundColor: surfaceBg } : undefined}
+          >
+            {showHeader && (
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3
+                    className="font-sans font-extrabold text-[20px] leading-[28px] tracking-[-0.3px] truncate"
+                    style={{ color: headingColor }}
+                  >
+                    {title}
+                  </h3>
+                  {subtitle && (
+                    <p className="text-[12px] truncate" style={{ color: mutedColor }}>
+                      {subtitle}
+                    </p>
+                  )}
+                </div>
+                {showCta && ctaLabel && (
+                  <span
+                    className="font-sans font-bold text-[14px] leading-[20px] shrink-0"
+                    style={{ color: cfg.surfaceStyle === "navy" ? "#A9D8F3" : palette.primary }}
+                  >
+                    {ctaLabel}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {items.length === 0 ? (
+              <div className="mt-3 rounded-[12px] border border-dashed border-border p-4 text-center text-[12px] text-text-muted">
+                {section.type === "custom_price_band"
+                  ? `No products under ₹${Number(cfg.maxPriceRupees ?? 149)}`
+                  : "No products selected yet"}
+              </div>
+            ) : (
+              <div
+                className={
+                  isGrid
+                    ? cn("mt-4 grid gap-3", gridCols)
+                    : "mt-4 flex gap-4 overflow-x-auto pb-1 no-scrollbar"
+                }
+              >
+                {items.map((product) => {
+                  const qty = quantities[product.id] ?? 0;
+                  return (
+                    <div
+                      key={product.id}
+                      className={cn(
+                        isGrid ? "w-full flex flex-col" : "w-[171px] shrink-0 flex flex-col",
+                        !product.available && "opacity-45",
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          "relative rounded-[12px] overflow-hidden flex items-center justify-center",
+                          isGrid ? "w-full aspect-square" : "w-[171px] h-[171px]",
+                        )}
+                        style={{
+                          backgroundColor: isDark
+                            ? "#26211B"
+                            : product.surfaceColor || palette.surfaceWarm,
+                        }}
+                      >
+                        {product.imageUrl ? (
+                          <img
+                            src={product.imageUrl}
+                            alt={product.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <BruviIcon
+                            name={product.glyph}
+                            size={44}
+                            style={{ color: palette.textMuted }}
+                          />
+                        )}
+                        {showBadge && product.badge && (
+                          <span
+                            className="absolute top-2 left-2 rounded-[4px] px-1.5 py-0.5 font-serif text-[10px] leading-[12px] uppercase tracking-[1.2px]"
+                            style={{
+                              backgroundColor: isDark ? "#A9D8F3" : "#1C3A66",
+                              color: isDark ? "#0F2340" : "#FFFFFF",
+                            }}
+                          >
+                            {product.badge}
+                          </span>
+                        )}
+                      </div>
+                      {showCategory && (
+                        <span
+                          className="mt-2.5 font-serif text-[11px] leading-[14px] uppercase tracking-[1.54px] truncate"
+                          style={{ color: mutedColor }}
+                        >
+                          {product.category}
+                        </span>
+                      )}
+                      <p
+                        className="mt-0.5 h-[44px] font-sans font-bold text-[15px] leading-[22px] line-clamp-2"
+                        style={{ color: headingColor }}
+                      >
+                        {product.name}
+                      </p>
+                      {(showPrice || showAddButton) && (
+                        <div className="mt-2 h-8 flex items-center justify-between">
+                          {showPrice ? (
+                            <span
+                              className="font-display font-extrabold text-[15px] leading-[22px] tabular-nums"
+                              style={{ color: headingColor }}
+                            >
+                              {product.formattedPrice}
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+                          {showAddButton && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (product.available) handleStep(product.id, 1);
+                              }}
+                              className="w-8 h-8 rounded-full flex items-center justify-center"
+                              style={{
+                                backgroundColor: isDark || cfg.surfaceStyle === "navy" ? "#A9D8F3" : "#1C3A66",
+                                color: isDark || cfg.surfaceStyle === "navy" ? "#0F2340" : "#FFFFFF",
+                              }}
+                            >
+                              <span className="text-[13px] font-extrabold">
+                                {qty > 0 ? qty : "+"}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>,
+        );
+      }
+
+      case "custom_offers": {
+        const cfg = (section.config ?? {}) as Record<string, unknown>;
+        const cityIds = Array.isArray(cfg.cityIds) ? (cfg.cityIds as string[]) : [];
+        if (cityIds.length > 0 && controls.cityId && !cityIds.includes(controls.cityId)) {
+          return null;
+        }
+        const showHeader = cfg.showHeader !== false;
+        const title =
+          typeof cfg.title === "string" && cfg.title.trim()
+            ? cfg.title.trim()
+            : section.label;
+        const subtitle = typeof cfg.subtitle === "string" ? cfg.subtitle.trim() : "";
+        const offers = Array.isArray(cfg.items)
+          ? (cfg.items as Array<{
+              id: string;
+              title?: string;
+              subtitle?: string;
+              badge?: string;
+              imageUrl?: string;
+            }>)
+          : [];
+        const aspectCls =
+          cfg.aspectRatio === "18:5"
+            ? "w-[280px] aspect-[18/5]"
+            : cfg.aspectRatio === "4:3"
+              ? "w-[200px] aspect-[4/3]"
+              : cfg.aspectRatio === "1:1"
+                ? "w-[156px] aspect-square"
+                : cfg.aspectRatio === "2:1"
+                  ? "w-[260px] aspect-[2/1]"
+                  : "w-[240px] aspect-[16/9]";
+        const showOverlay = cfg.showOverlayText === true;
+
+        return wrapSelectable(
+          <div>
+            {showHeader && (
+              <div>
+                <h3
+                  className="font-sans font-extrabold text-[20px] leading-[28px] tracking-[-0.3px] truncate"
+                  style={{ color: palette.text }}
+                >
+                  {title}
+                </h3>
+                {subtitle && (
+                  <p className="text-[12px] truncate" style={{ color: palette.textMuted }}>
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+            )}
+            {offers.length === 0 ? (
+              <div className="mt-3 rounded-[12px] border border-dashed border-border p-4 text-center text-[12px] text-text-muted">
+                No offer cards uploaded yet
+              </div>
+            ) : (
+              <div className="mt-3 flex gap-3 overflow-x-auto pb-1 no-scrollbar">
+                {offers.map((offer) => (
+                  <div
+                    key={offer.id}
+                    className={cn(
+                      "rounded-[12px] overflow-hidden shrink-0 bg-[#E8F5FD] relative",
+                      aspectCls,
+                    )}
+                  >
+                    {offer.imageUrl ? (
+                      <img
+                        src={offer.imageUrl}
+                        alt={offer.title || "Offer"}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[12px] font-bold text-[#1C3A66]">
+                        {offer.title || "Offer"}
+                      </div>
+                    )}
+                    {showOverlay && (offer.badge || offer.title) && (
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#0F2340]/75 via-transparent to-transparent p-2.5 flex flex-col justify-end text-white">
+                        {offer.badge && (
+                          <span className="self-start rounded-[4px] bg-[#A9D8F3] text-[#0F2340] px-1.5 py-0.5 font-serif text-[9px] uppercase tracking-[1px] mb-0.5">
+                            {offer.badge}
+                          </span>
+                        )}
+                        {offer.title && (
+                          <p className="text-[12px] font-extrabold truncate">
+                            {offer.title}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>,
+        );
+      }
+
       default:
         return null;
     }

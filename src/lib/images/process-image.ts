@@ -52,6 +52,20 @@ export const IMAGE_UPLOAD_PRESETS = {
     recommendedMinWidth: 1080,
     acceptTypes: ["image/jpeg", "image/png", "image/webp"],
   },
+  cmsOffer4x3: {
+    aspect: 4 / 3,
+    aspectLabel: "4:3 card",
+    maxBytes: MAX_UPLOAD_BYTES,
+    recommendedMinWidth: 960,
+    acceptTypes: ["image/jpeg", "image/png", "image/webp"],
+  },
+  cmsWide2x1: {
+    aspect: 2 / 1,
+    aspectLabel: "2:1 wide",
+    maxBytes: MAX_UPLOAD_BYTES,
+    recommendedMinWidth: 1200,
+    acceptTypes: ["image/jpeg", "image/png", "image/webp"],
+  },
 } satisfies Record<string, ImageUploadPreset>;
 
 /** Raw files larger than this are rejected before decoding, to keep the tab responsive. */

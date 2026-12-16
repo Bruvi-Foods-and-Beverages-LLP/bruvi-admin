@@ -7,6 +7,12 @@ import { BannersManagerView } from "./banners-manager-view";
 import { CategoriesManagerView } from "./categories-manager-view";
 import { PopularUsualView } from "./popular-usual-view";
 import { MobileHomePreview } from "./mobile-home-preview";
+import {
+  AddSectionModal,
+  CUSTOM_SECTION_OPTIONS,
+  type CustomCmsSectionType,
+} from "./add-section-modal";
+import { CustomSectionDrawer } from "./custom-section-drawer";
 import { CatalogApi } from "@/lib/api/catalog";
 import { CmsApi, mapBackendBanner } from "@/lib/api/cms";
 import { LabApi } from "@/lib/api/lab";
@@ -85,6 +91,9 @@ export function CmsStudio() {
     DEFAULT_CMS_PREVIEW_CONTROLS,
   );
   const [justPublished, setJustPublished] = useState(false);
+  const [isAddSectionOpen, setIsAddSectionOpen] = useState(false);
+  const [editingCustomSection, setEditingCustomSection] =
+    useState<CmsSection | null>(null);
 
   const [loadingApi, setLoadingApi] = useState({
     categories: true,
@@ -185,23 +194,28 @@ export function CmsStudio() {
                 }
                 return true;
               })
-              .map((s) =>
-                s.type === "promo_banner"
-                  ? {
-                      ...s,
-                      label: "Bruvi Lab Banner",
-                      description:
-                        "Live Bruvi Lab spotlight banner synced automatically from Lab API.",
-                    }
-                  : s.type === "sub_banner"
-                    ? {
-                        ...s,
-                        label: "Sub-Banner (18:5 Image)",
-                        description:
-                          "Elongated image-only promotional strip matching Lab banner height.",
-                      }
-                    : s,
-              );
+              .map((s) => {
+                const isSystem = s.isSystem ?? !s.type.startsWith("custom_");
+                if (s.type === "promo_banner") {
+                  return {
+                    ...s,
+                    isSystem,
+                    label: "Bruvi Lab Banner",
+                    description:
+                      "Live Bruvi Lab spotlight banner synced automatically from Lab API.",
+                  };
+                }
+                if (s.type === "sub_banner") {
+                  return {
+                    ...s,
+                    isSystem,
+                    label: "Sub-Banner (18:5 Image)",
+                    description:
+                      "Elongated image-only promotional strip matching Lab banner height.",
+                  };
+                }
+                return { ...s, isSystem };
+              });
             const greetingSec = cms.sections.find((s) => s.type === "greeting");
             if (typeof greetingSec?.config?.greetingPrefix === "string") {
               next.greetingPrefix = greetingSec.config.greetingPrefix;
@@ -371,6 +385,68 @@ export function CmsStudio() {
       await CmsApi.updateHomeSections(sections);
     } catch {
       // keep optimistic draft
+    }
+  };
+
+  const handleCreateCustomSection = (type: CustomCmsSectionType) => {
+    const option = CUSTOM_SECTION_OPTIONS.find((o) => o.type === type);
+    const title = option?.label ?? "Custom Section";
+    const defaultConfig: Record<string, unknown> =
+      type === "custom_price_band"
+        ? { title: "Under ₹149", maxPriceRupees: 149, cityIds: [] }
+        : type === "custom_category_grid"
+          ? {
+              title,
+              layout: "grid",
+              columns: 3,
+              showLabels: true,
+              categoryIds: [],
+              cityIds: [],
+            }
+          : type === "custom_product_carousel" || type === "custom_product_grid"
+            ? { title, productIds: [], cityIds: [] }
+            : type === "custom_banner"
+              ? { title, imageUrl: "", actionType: "none", cityIds: [] }
+              : { title, items: [], cityIds: [] };
+
+    const newSection: CmsSection = {
+      id: `sec-custom-${Date.now()}`,
+      type,
+      label: title,
+      description: option?.description ?? "Custom home section",
+      enabled: true,
+      isSystem: false,
+      config: defaultConfig,
+    };
+
+    const next = [...state.sections, newSection];
+    setIsAddSectionOpen(false);
+    setControls((prev) => ({ ...prev, selectedSectionId: newSection.id }));
+    setEditingCustomSection(newSection);
+    void persistSections(next);
+  };
+
+  const handleSaveCustomSection = (updated: CmsSection) => {
+    const next = state.sections.map((s) => (s.id === updated.id ? updated : s));
+    setEditingCustomSection(null);
+    void persistSections(next);
+  };
+
+  const handleDeleteCustomSection = async (id: string) => {
+    const target = state.sections.find((s) => s.id === id);
+    if (!target || target.isSystem) return;
+    const next = state.sections.filter((s) => s.id !== id);
+    setState((prev) => ({ ...prev, sections: next, status: "draft" }));
+    setControls((prev) => ({
+      ...prev,
+      selectedSectionId:
+        prev.selectedSectionId === id ? null : prev.selectedSectionId,
+    }));
+    if (!liveApi.cms) return;
+    try {
+      await CmsApi.deleteHomeSection(id);
+    } catch {
+      // keep optimistic deletion
     }
   };
 
@@ -631,7 +707,9 @@ export function CmsStudio() {
                 setState((prev) => ({ ...prev, greetingPrefix }));
                 void persistSections(next);
               }}
-              onAddSubBannerSection={() => setActiveTab("banners")}
+              onOpenAddSection={() => setIsAddSectionOpen(true)}
+              onEditSection={(sec) => setEditingCustomSection(sec)}
+              onDeleteSection={(id) => void handleDeleteCustomSection(id)}
               onNavigateTab={setActiveTab}
             />
           )}
@@ -706,6 +784,21 @@ export function CmsStudio() {
           />
         </aside>
       </div>
+
+      <AddSectionModal
+        open={isAddSectionOpen}
+        onClose={() => setIsAddSectionOpen(false)}
+        onSelectType={handleCreateCustomSection}
+      />
+
+      <CustomSectionDrawer
+        section={editingCustomSection}
+        categories={state.categories}
+        products={state.popularProducts}
+        cities={cities}
+        onClose={() => setEditingCustomSection(null)}
+        onSave={handleSaveCustomSection}
+      />
     </div>
   );
 }
